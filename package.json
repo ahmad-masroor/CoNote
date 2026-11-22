@@ -1,0 +1,31 @@
+{
+  "name": "conote-root",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CoNote - Real-time collaborative notes workspace",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@conote/api",
+    "dev:api": "npm run dev --workspace=@conote/api",
+    "dev:web": "node scripts/serve-web.js",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  },
+  "keywords": [
+    "collaboration",
+    "notes",
+    "realtime",
+    "socketio",
+    "block-editor"
+  ],
+  "author": "CoNote Team",
+  "license": "UNLICENSED"
+}
