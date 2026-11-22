@@ -1,1 +1,152 @@
-# CoNote
+# CoNote 📝
+
+> Real-time collaborative notes workspace featuring block-based editing, multi-user live cursors, nested documents, and deterministic conflict handling.
+
+[![CoNote CI](https://github.com/ahmad-masroor/CoNote/actions/workflows/ci.yml/badge.svg)](https://github.com/ahmad-masroor/CoNote/actions/workflows/ci.yml)
+[![Node.js Version](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](https://nodejs.org/)
+[![License: UNLICENSED](https://img.shields.io/badge/license-UNLICENSED-blue.svg)](#)
+
+---
+
+## Overview
+
+**CoNote** is an open-source, web-based workspace designed for teams to organize knowledge, write notes, and collaborate synchronously and asynchronously. Built with a clean, dependency-light architecture, it combines a flexible block-based document model with a robust real-time communication protocol.
+
+### Core Features
+- **Workspaces & Hierarchical Pages**: Organize notes in workspaces with arbitrarily nested parent-child pages.
+- **Canonical Block Editor**: Paragraphs, headings, bullet/numbered lists, checklists, code blocks with syntax hints, quotes, dividers, and callouts.
+- **Synchronous Collaboration**: Live multi-user editing, cursor tracking, and presence indicators powered by Socket.IO.
+- **Deterministic Conflict Handling**: Per-block optimistic versioning and last-write-wins resolution (non-CRDT) preventing silent data corruption.
+- **Discussions & Inline Comments**: Block-level discussion threads and collaborator mentions.
+- **Granular Permissions & Sharing**: Role-Based Access Control (Owner, Admin, Member, Guest) and granular shareable links.
+- **Version History & Rollback**: Automatic and manual document snapshots with one-click revision restore.
+- **AI Chat & Markdown Importer**: Ingest ChatGPT, Claude, and Gemini export transcripts into structured blocks.
+- **Accessible & Responsive**: Vanilla UI built to target WCAG 2.1 AA accessibility guidelines.
+
+---
+
+## Technology Stack
+
+| Layer | Technologies | Rationale |
+| :--- | :--- | :--- |
+| **Frontend** | Vanilla HTML5, Vanilla CSS3, JavaScript ES Modules | Zero bundler overhead, high performance, clean browser primitives, strict adherence to web standards. |
+| **Backend** | Node.js (v20+), TypeScript, Express.js | Strongly typed, modular service layer with rapid execution and broad ecosystem support. |
+| **Realtime** | Socket.IO (v4) | Bi-directional, event-driven WebSocket communication with automatic fallback and room management. |
+| **Database** | MongoDB (Mongoose/Native driver) | Document-oriented data store matching hierarchical document structures and block collections. |
+| **Validation** | Zod | End-to-end type safety for REST inputs, block schemas, and real-time socket events. |
+| **Testing & CI** | Vitest, Supertest, GitHub Actions | Fast unit and integration testing pipeline with strict type-checking on pull requests. |
+
+---
+
+## Repository Structure
+
+```text
+conote/
+├── apps/
+│   ├── api/            # Backend REST API and Socket.IO service (Node.js/TypeScript/Express)
+│   └── web/            # Frontend web client (Vanilla HTML, CSS, JavaScript ES modules)
+├── packages/
+│   └── contracts/      # Shared TypeScript types, Zod schemas, and data contracts
+├── docs/               # System documentation, specifications, and architecture plans
+│   ├── contracts/      # Block model, real-time protocol, and API contracts
+│   ├── planning/       # Roadmap, Sprint 0 goals, ADRs, and frontend backlog
+│   └── security/       # Security policies, authentication design, and sanitization
+├── scripts/            # Development helper scripts (e.g., zero-dependency web server)
+├── .github/workflows/  # Continuous integration workflows
+├── .env.example        # Environment variable configuration template
+├── tsconfig.base.json  # Shared TypeScript configuration
+├── package.json        # Root npm workspaces configuration
+└── CONTRIBUTING.md     # Team collaboration and Git workflow guide
+```
+
+Detailed architectural directory breakdown is available in [`docs/REPOSITORY_STRUCTURE.md`](./docs/REPOSITORY_STRUCTURE.md).
+
+---
+
+## Quick Start & Local Development
+
+### Prerequisites
+- [Node.js](https://nodejs.org/) `>= 20.0.0`
+- [npm](https://www.npmjs.com/) `>= 10.0.0`
+- [MongoDB](https://www.mongodb.com/) `>= 7.0.0` (Optional for running foundation health checks)
+
+### 1. Clone & Branch Setup
+```bash
+git clone https://github.com/ahmad-masroor/CoNote.git
+cd CoNote
+git checkout feature/project-foundation
+```
+
+### 2. Environment Configuration
+Copy the template configuration file:
+```bash
+cp .env.example .env
+```
+*(On Windows PowerShell: `Copy-Item .env.example .env`)*
+
+Review `.env` to customize server ports and local MongoDB connection strings.
+
+### 3. Install Dependencies
+```bash
+npm install
+```
+
+### 4. Running the Development Services
+
+#### Start the Backend API (Port 5000)
+```bash
+npm run dev:api
+```
+Health endpoint will be accessible at: `http://localhost:5000/health`
+
+#### Start the Frontend Client (Port 3000)
+In a separate terminal:
+```bash
+npm run dev:web
+```
+Open `http://localhost:3000` in your web browser.
+
+---
+
+## Verification & Testing
+
+Run automated checks across all workspaces:
+
+```bash
+# Typecheck all TypeScript workspaces
+npm run typecheck
+
+# Run test suite
+npm run test
+
+# Build packages and API
+npm run build
+```
+
+---
+
+## Documentation Index
+
+- **Product & Architecture**
+  - [Product Specification (`docs/PRODUCT_SPEC.md`)](./docs/PRODUCT_SPEC.md)
+  - [System Architecture (`docs/ARCHITECTURE.md`)](./docs/ARCHITECTURE.md)
+  - [Data Model & MongoDB Schema (`docs/DATA_MODEL.md`)](./docs/DATA_MODEL.md)
+  - [Repository Structure (`docs/REPOSITORY_STRUCTURE.md`)](./docs/REPOSITORY_STRUCTURE.md)
+- **Technical Contracts**
+  - [Block Model & Conflict Resolution (`docs/contracts/BLOCK_MODEL.md`)](./docs/contracts/BLOCK_MODEL.md)
+  - [Realtime Protocol & Socket Events (`docs/contracts/REALTIME_PROTOCOL.md`)](./docs/contracts/REALTIME_PROTOCOL.md)
+  - [REST API Contract (`docs/contracts/API_CONTRACT.md`)](./docs/contracts/API_CONTRACT.md)
+  - [OpenAPI 3.0 Starter (`docs/contracts/openapi.yaml`)](./docs/contracts/openapi.yaml)
+- **Security & Policies**
+  - [Security Architecture & Guidelines (`docs/security/SECURITY.md`)](./docs/security/SECURITY.md)
+- **Planning & Decisions**
+  - [Project Roadmap (`docs/planning/ROADMAP.md`)](./docs/planning/ROADMAP.md)
+  - [Sprint 0 Foundation (`docs/planning/SPRINT_0.md`)](./docs/planning/SPRINT_0.md)
+  - [Architecture Decision Records (`docs/planning/DECISIONS.md`)](./docs/planning/DECISIONS.md)
+  - [Frontend Upgrade Backlog (`docs/planning/FRONTEND_UPGRADE_BACKLOG.md`)](./docs/planning/FRONTEND_UPGRADE_BACKLOG.md)
+
+---
+
+## Contributing
+
+Please review [CONTRIBUTING.md](./CONTRIBUTING.md) for branch naming standards, commit conventions, and pull request guidelines.
