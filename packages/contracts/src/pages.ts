@@ -1,0 +1,69 @@
+import { z } from 'zod';
+
+export const PageSchema = z.object({
+  id: z.string(),
+  workspaceId: z.string(),
+  parentPageId: z.string().nullable(),
+  title: z.string().min(1).max(200),
+  icon: z.string().max(32).nullable(),
+  coverUrl: z.string().url().nullable(),
+  orderIndex: z.number().int().nonnegative(),
+  isDeleted: z.boolean(),
+  deletedAt: z.string().datetime().nullable(),
+  createdBy: z.string(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime()
+});
+
+export type Page = z.infer<typeof PageSchema>;
+
+export interface PageTreeNode extends Page {
+  children: PageTreeNode[];
+}
+
+export const PageTreeNodeSchema: z.ZodType<PageTreeNode> = PageSchema.extend({
+  children: z.lazy(() => z.array(PageTreeNodeSchema))
+});
+
+export const CreatePageRequestSchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(1, 'Page title must not be empty')
+      .max(200, 'Page title must be at most 200 characters')
+      .default('Untitled'),
+    parentPageId: z.string().trim().min(1).nullable().optional(),
+    icon: z.string().trim().min(1).max(32).nullable().optional(),
+    coverUrl: z.string().trim().url('coverUrl must be a valid URL').max(2048).nullable().optional(),
+    orderIndex: z.number().int().nonnegative().optional()
+  })
+  .strict();
+
+export type CreatePageRequest = z.infer<typeof CreatePageRequestSchema>;
+
+export const UpdatePageRequestSchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(1, 'Page title must not be empty')
+      .max(200, 'Page title must be at most 200 characters')
+      .optional(),
+    parentPageId: z.string().trim().min(1).nullable().optional(),
+    icon: z.string().trim().min(1).max(32).nullable().optional(),
+    coverUrl: z.string().trim().url('coverUrl must be a valid URL').max(2048).nullable().optional(),
+    orderIndex: z.number().int().nonnegative().optional()
+  })
+  .strict()
+  .refine(
+    (data) =>
+      data.title !== undefined ||
+      data.parentPageId !== undefined ||
+      data.icon !== undefined ||
+      data.coverUrl !== undefined ||
+      data.orderIndex !== undefined,
+    { message: 'At least one page field must be provided' }
+  );
+
+export type UpdatePageRequest = z.infer<typeof UpdatePageRequestSchema>;
