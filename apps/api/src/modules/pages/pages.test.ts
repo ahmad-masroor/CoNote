@@ -553,4 +553,33 @@ describe('Hierarchical Pages endpoints', () => {
     expect(treeAfterPartialRestore.body.data[0].title).toBe('Child');
     expect(treeAfterPartialRestore.body.data[0].children[0].title).toBe('Grandchild');
   });
+
+  it('executes requireAuth exactly once on /workspaces/:wId/pages and /page-tree routes', async () => {
+    const { UserModel } = await import('../users/users.model.js');
+    const findByIdSpy = vi.spyOn(UserModel, 'findById');
+
+    findByIdSpy.mockClear();
+    const pagesRes = await request(app)
+      .get(`/api/v1/workspaces/${String(workspaceId)}/pages`)
+      .set('Authorization', `Bearer ${memberToken}`);
+    expect(pagesRes.status).toBe(200);
+    expect(findByIdSpy).toHaveBeenCalledTimes(1);
+
+    findByIdSpy.mockClear();
+    const treeRes = await request(app)
+      .get(`/api/v1/workspaces/${String(workspaceId)}/page-tree`)
+      .set('Authorization', `Bearer ${memberToken}`);
+    expect(treeRes.status).toBe(200);
+    expect(findByIdSpy).toHaveBeenCalledTimes(1);
+
+    findByIdSpy.mockClear();
+    const createRes = await request(app)
+      .post(`/api/v1/workspaces/${String(workspaceId)}/pages`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ title: 'Single Auth Page' });
+    expect(createRes.status).toBe(201);
+    expect(findByIdSpy).toHaveBeenCalledTimes(1);
+
+    findByIdSpy.mockRestore();
+  });
 });

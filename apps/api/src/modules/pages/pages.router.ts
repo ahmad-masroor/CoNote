@@ -23,10 +23,11 @@ import {
 
 export const workspacePagesRouter = Router({ mergeParams: true });
 
-workspacePagesRouter.use(requireAuth);
-
+// Apply requireAuth per route rather than router-wide so mounting at /workspaces
+// alongside workspacesRouter does not execute requireAuth twice on workspace requests.
 workspacePagesRouter.get(
   '/:wId/pages',
+  requireAuth,
   validateRequest({ params: WorkspacePagesParamSchema, query: ListPagesQuerySchema }),
   requireWorkspaceMember('wId'),
   listWorkspacePagesHandler
@@ -34,6 +35,7 @@ workspacePagesRouter.get(
 
 workspacePagesRouter.get(
   '/:wId/page-tree',
+  requireAuth,
   validateRequest({ params: WorkspacePagesParamSchema }),
   requireWorkspaceMember('wId'),
   getWorkspacePageTreeHandler
@@ -41,6 +43,7 @@ workspacePagesRouter.get(
 
 workspacePagesRouter.post(
   '/:wId/pages',
+  requireAuth,
   validateRequest({ params: WorkspacePagesParamSchema, body: CreatePageBodySchema }),
   requireWorkspaceRole(WORKSPACE_PERMISSIONS.EDIT_CONTENT, 'wId'),
   createPageHandler
