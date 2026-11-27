@@ -9,6 +9,8 @@ import type {
   WorkspaceMember,
   WorkspaceRole
 } from '@conote/contracts';
+import { withOptionalTransaction } from '../../db/transaction.js';
+import { logger } from '../../lib/logger.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import { toUserSummary, UserModel, type UserLean } from '../users/users.model.js';
 import {
@@ -185,6 +187,126 @@ async function assertWorkspaceNotArchived(
     throw new AppError(`Cannot ${actionLabel} in an archived workspace`, 400, 'WORKSPACE_ARCHIVED');
   }
   return workspace;
+}
+
+async function transferWorkspaceOwnership(
+  workspaceId: string,
+  actorId: string,
+  targetUserId: string,
+  previousTargetRole: WorkspaceRole
+): Promise<WorkspaceMembershipLean> {
+  return withOptionalTransaction(async (dbSession) => {
+    const opts = dbSession ? { session: dbSession } : undefined;
+    const isTransactional = dbSession !== null;
+
+    // 1. Promote target member first, guarded on their observed prior role.
+    const promotedTarget = await WorkspaceMembershipModel.findOneAndUpdate(
+      { workspaceId, userId: targetUserId, role: previousTargetRole },
+      { $set: { role: 'owner' } },
+      { new: true, ...(opts ?? {}) }
+    )
+      .lean<WorkspaceMembershipLean>()
+      .exec();
+
+    if (!promotedTarget) {
+      throw new AppError(
+        'Target membership changed during ownership transfer',
+        409,
+        'OWNERSHIP_TRANSFER_CONFLICT'
+      );
+    }
+
+    // 2. Transfer Workspace.ownerId, compensating step 1 on failure in standalone MongoDB.
+    try {
+      const updatedWorkspace = await WorkspaceModel.findOneAndUpdate(
+        { _id: workspaceId, ownerId: actorId },
+        { $set: { ownerId: targetUserId } },
+        { new: true, ...(opts ?? {}) }
+      )
+        .lean<WorkspaceLean>()
+        .exec();
+
+      if (!updatedWorkspace) {
+        throw new AppError(
+          'Workspace owner changed during ownership transfer',
+          409,
+          'OWNERSHIP_TRANSFER_CONFLICT'
+        );
+      }
+    } catch (error) {
+      if (!isTransactional) {
+        await WorkspaceMembershipModel.findOneAndUpdate(
+          { workspaceId, userId: targetUserId, role: 'owner' },
+          { $set: { role: previousTargetRole } }
+        )
+          .exec()
+          .catch((compErr) => {
+            logger.error(
+              'Failed to compensate target membership after workspace ownerId update failure',
+              {
+                workspaceId,
+                targetUserId,
+                error: compErr instanceof Error ? compErr.message : String(compErr)
+              }
+            );
+          });
+      }
+      throw error;
+    }
+
+    // 3. Demote previous owner to admin, compensating steps 2 and 1 on failure in standalone MongoDB.
+    try {
+      const demotedActor = await WorkspaceMembershipModel.findOneAndUpdate(
+        { workspaceId, userId: actorId, role: 'owner' },
+        { $set: { role: 'admin' } },
+        { new: true, ...(opts ?? {}) }
+      )
+        .lean<WorkspaceMembershipLean>()
+        .exec();
+
+      if (!demotedActor) {
+        throw new AppError(
+          'Previous owner membership changed during ownership transfer',
+          409,
+          'OWNERSHIP_TRANSFER_CONFLICT'
+        );
+      }
+    } catch (error) {
+      if (!isTransactional) {
+        await WorkspaceModel.findOneAndUpdate(
+          { _id: workspaceId, ownerId: targetUserId },
+          { $set: { ownerId: actorId } }
+        )
+          .exec()
+          .catch((compErr) => {
+            logger.error('Failed to compensate workspace ownerId after actor demotion failure', {
+              workspaceId,
+              actorId,
+              error: compErr instanceof Error ? compErr.message : String(compErr)
+            });
+          });
+
+        await WorkspaceMembershipModel.findOneAndUpdate(
+          { workspaceId, userId: targetUserId, role: 'owner' },
+          { $set: { role: previousTargetRole } }
+        )
+          .exec()
+          .catch((compErr) => {
+            logger.error(
+              'Failed to compensate target membership after actor demotion failure',
+              {
+                workspaceId,
+                targetUserId,
+                error: compErr instanceof Error ? compErr.message : String(compErr)
+              }
+            );
+          });
+      }
+      throw error;
+    }
+
+    return promotedTarget;
+  });
 }
 
 export async function updateWorkspace(
@@ -384,31 +506,33 @@ export async function updateWorkspaceMemberRole(
     }
   }
 
-  await assertWorkspaceNotArchived(workspaceId, 'update member roles');
-
-  if (newRole === 'owner') {
-    if (actorRole !== 'owner') {
-      throw new AppError(
-        'Only the current workspace owner can transfer ownership',
-        403,
-        'INSUFFICIENT_PERMISSIONS'
-      );
-    }
-
-    await WorkspaceModel.findByIdAndUpdate(workspaceId, { $set: { ownerId: targetUserId } }).exec();
-    await WorkspaceMembershipModel.findOneAndUpdate(
-      { workspaceId, userId: actorId },
-      { $set: { role: 'admin' } }
-    ).exec();
+  if (newRole === 'owner' && actorRole !== 'owner') {
+    throw new AppError(
+      'Only the current workspace owner can transfer ownership',
+      403,
+      'INSUFFICIENT_PERMISSIONS'
+    );
   }
 
-  const updated = await WorkspaceMembershipModel.findOneAndUpdate(
-    { workspaceId, userId: targetUserId },
-    { $set: { role: newRole } },
-    { new: true }
-  )
-    .lean<WorkspaceMembershipLean>()
-    .exec();
+  await assertWorkspaceNotArchived(workspaceId, 'update member roles');
+
+  let updated: WorkspaceMembershipLean | null;
+  if (newRole === 'owner') {
+    updated = await transferWorkspaceOwnership(
+      workspaceId,
+      actorId,
+      targetUserId,
+      targetMembership.role
+    );
+  } else {
+    updated = await WorkspaceMembershipModel.findOneAndUpdate(
+      { workspaceId, userId: targetUserId },
+      { $set: { role: newRole } },
+      { new: true }
+    )
+      .lean<WorkspaceMembershipLean>()
+      .exec();
+  }
 
   if (!updated) {
     throw new AppError('Workspace member not found', 404, 'MEMBER_NOT_FOUND');

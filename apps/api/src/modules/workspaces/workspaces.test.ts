@@ -37,11 +37,18 @@ const stores = vi.hoisted(() => ({
   users: [] as StoredUser[],
   workspaces: [] as StoredWorkspace[],
   memberships: [] as StoredMembership[],
-  failNextMembershipCreate: false
+  failNextMembershipCreate: false,
+  failNextTargetPromote: false,
+  failNextWorkspaceOwnerUpdate: false,
+  failNextActorDemote: false
 }));
 
 vi.mock('../../db/connection.js', () => ({
   getDatabaseStatus: () => ({ status: 'connected', isConnected: true, readyState: 1 })
+}));
+
+vi.mock('../../db/transaction.js', () => ({
+  withOptionalTransaction: async <T>(work: (session: null) => Promise<T>): Promise<T> => work(null)
 }));
 
 vi.mock('../users/users.model.js', () => {
@@ -187,6 +194,35 @@ vi.mock('./workspaces.model.js', async () => {
         stores.workspaces.push(stored);
         return { ...stored, toObject: () => ({ ...stored }) };
       },
+      findOneAndUpdate: (
+        filter: { _id: string | Types.ObjectId; ownerId?: string | Types.ObjectId },
+        update: { $set: Partial<Pick<StoredWorkspace, 'name' | 'slug' | 'isArchived' | 'ownerId'>> }
+      ) => {
+        const execute = async () => {
+          if (stores.failNextWorkspaceOwnerUpdate && update.$set.ownerId !== undefined) {
+            stores.failNextWorkspaceOwnerUpdate = false;
+            throw new Error('Simulated workspace ownerId update failure');
+          }
+          const ws = stores.workspaces.find(
+            (w) =>
+              String(w._id) === String(filter._id) &&
+              (filter.ownerId === undefined || String(w.ownerId) === String(filter.ownerId))
+          );
+          if (!ws) return null;
+          if (update.$set.name !== undefined) ws.name = update.$set.name;
+          if (update.$set.slug !== undefined) ws.slug = update.$set.slug;
+          if (update.$set.isArchived !== undefined) ws.isArchived = update.$set.isArchived;
+          if (update.$set.ownerId !== undefined) {
+            ws.ownerId = new MongooseTypes.ObjectId(String(update.$set.ownerId));
+          }
+          ws.updatedAt = new Date();
+          return ws;
+        };
+        return {
+          lean: () => ({ exec: execute }),
+          exec: execute
+        };
+      },
       findByIdAndUpdate: (
         id: string,
         update: { $set: Partial<Pick<StoredWorkspace, 'name' | 'slug' | 'isArchived' | 'ownerId'>> }
@@ -284,14 +320,34 @@ vi.mock('./workspaces.model.js', async () => {
         return { ...stored, toObject: () => ({ ...stored }) };
       },
       findOneAndUpdate: (
-        filter: { workspaceId: string; userId: string },
+        filter: {
+          workspaceId: string;
+          userId: string;
+          role?: StoredMembership['role'];
+        },
         update: { $set: { role: StoredMembership['role'] } }
       ) => {
         const execute = async () => {
+          if (
+            stores.failNextTargetPromote &&
+            update.$set.role === 'owner'
+          ) {
+            stores.failNextTargetPromote = false;
+            throw new Error('Simulated target membership promotion failure');
+          }
+          if (
+            stores.failNextActorDemote &&
+            filter.role === 'owner' &&
+            update.$set.role === 'admin'
+          ) {
+            stores.failNextActorDemote = false;
+            throw new Error('Simulated actor membership demotion failure');
+          }
           const m = stores.memberships.find(
             (item) =>
               String(item.workspaceId) === String(filter.workspaceId) &&
-              String(item.userId) === String(filter.userId)
+              String(item.userId) === String(filter.userId) &&
+              (filter.role === undefined || item.role === filter.role)
           );
           if (!m) return null;
           m.role = update.$set.role;
@@ -330,6 +386,9 @@ describe('Workspaces & RBAC endpoints', () => {
     stores.workspaces.length = 0;
     stores.memberships.length = 0;
     stores.failNextMembershipCreate = false;
+    stores.failNextTargetPromote = false;
+    stores.failNextWorkspaceOwnerUpdate = false;
+    stores.failNextActorDemote = false;
 
     ownerId = new Types.ObjectId();
     memberId = new Types.ObjectId();
@@ -596,5 +655,72 @@ describe('Workspaces & RBAC endpoints', () => {
       .send({ isArchived: false });
     expect(unarchiveRes.status).toBe(200);
     expect(unarchiveRes.body.data.isArchived).toBe(false);
+  });
+
+  it('prevents split ownership by compensating when any write fails during ownership transfer', async () => {
+    const ws = await request(app)
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'Transfer Safety WS', slug: 'transfer-safety-ws' });
+    const workspaceId = ws.body.data.id as string;
+
+    await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ email: 'member@example.com', role: 'admin' });
+
+    const assertOriginalOwnershipIntact = () => {
+      const storedWs = stores.workspaces.find((w) => String(w._id) === workspaceId)!;
+      const ownerMem = stores.memberships.find(
+        (m) => String(m.workspaceId) === workspaceId && String(m.userId) === String(ownerId)
+      )!;
+      const targetMem = stores.memberships.find(
+        (m) => String(m.workspaceId) === workspaceId && String(m.userId) === String(memberId)
+      )!;
+      expect(String(storedWs.ownerId)).toBe(String(ownerId));
+      expect(ownerMem.role).toBe('owner');
+      expect(targetMem.role).toBe('admin');
+    };
+
+    // Failure at Write 1: promote target membership
+    stores.failNextTargetPromote = true;
+    const failWrite1 = await request(app)
+      .patch(`/api/v1/workspaces/${workspaceId}/members/${String(memberId)}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ role: 'owner' });
+    expect(failWrite1.status).toBe(500);
+    assertOriginalOwnershipIntact();
+
+    // Failure at Write 2: update workspace.ownerId -> compensates Write 1
+    stores.failNextWorkspaceOwnerUpdate = true;
+    const failWrite2 = await request(app)
+      .patch(`/api/v1/workspaces/${workspaceId}/members/${String(memberId)}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ role: 'owner' });
+    expect(failWrite2.status).toBe(500);
+    assertOriginalOwnershipIntact();
+
+    // Failure at Write 3: demote previous owner -> compensates Writes 2 and 1
+    stores.failNextActorDemote = true;
+    const failWrite3 = await request(app)
+      .patch(`/api/v1/workspaces/${workspaceId}/members/${String(memberId)}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ role: 'owner' });
+    expect(failWrite3.status).toBe(500);
+    assertOriginalOwnershipIntact();
+
+    // Subsequent clean transfer succeeds
+    const success = await request(app)
+      .patch(`/api/v1/workspaces/${workspaceId}/members/${String(memberId)}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ role: 'owner' });
+    expect(success.status).toBe(200);
+    expect(success.body.data.role).toBe('owner');
+    const storedWs = stores.workspaces.find((w) => String(w._id) === workspaceId)!;
+    const oldOwnerMem = stores.memberships.find(
+      (m) => String(m.workspaceId) === workspaceId && String(m.userId) === String(ownerId)
+    )!;
+    expect(String(storedWs.ownerId)).toBe(String(memberId));
+    expect(oldOwnerMem.role).toBe('admin');
   });
 });
