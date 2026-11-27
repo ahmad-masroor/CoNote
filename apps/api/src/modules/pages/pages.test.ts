@@ -582,4 +582,89 @@ describe('Hierarchical Pages endpoints', () => {
 
     findByIdSpy.mockRestore();
   });
+
+  it('validates parentDepth + subtreeHeight on restore and detaches multi-level subtrees that would exceed MAX_PAGE_TREE_DEPTH', async () => {
+    // Build chain L1 -> L2 -> L3 -> L4 -> L5 -> L6 (depth 6)
+    let parentId: string | null = null;
+    const chainIds: string[] = [];
+    for (let level = 1; level <= 6; level += 1) {
+      const res = await request(app)
+        .post(`/api/v1/workspaces/${String(workspaceId)}/pages`)
+        .set('Authorization', `Bearer ${memberToken}`)
+        .send({ title: `L${level}`, parentPageId: parentId });
+      expect(res.status).toBe(201);
+      parentId = res.body.data.id as string;
+      chainIds.push(parentId);
+    }
+
+    // Build 3-level subtree S1 -> S2 -> S3 (height 3) under L5 (depth 5 + 3 = 8, valid)
+    const s1 = await request(app)
+      .post(`/api/v1/workspaces/${String(workspaceId)}/pages`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ title: 'S1', parentPageId: chainIds[4] });
+    expect(s1.status).toBe(201);
+    const s2 = await request(app)
+      .post(`/api/v1/workspaces/${String(workspaceId)}/pages`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ title: 'S2', parentPageId: s1.body.data.id });
+    expect(s2.status).toBe(201);
+    const s3 = await request(app)
+      .post(`/api/v1/workspaces/${String(workspaceId)}/pages`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ title: 'S3', parentPageId: s2.body.data.id });
+    expect(s3.status).toBe(201);
+
+    // Soft delete S1 (cascades S1 -> S2 -> S3)
+    const delSubtree = await request(app)
+      .delete(`/api/v1/pages/${s1.body.data.id}`)
+      .set('Authorization', `Bearer ${memberToken}`);
+    expect(delSubtree.status).toBe(200);
+    expect(delSubtree.body.data.deletedCount).toBe(3);
+
+    // While L5 is at depth 5, restoring S1 keeps it under L5 (5 + 3 = 8 <= 8)
+    const restoreFits = await request(app)
+      .post(`/api/v1/pages/${s1.body.data.id}/restore`)
+      .set('Authorization', `Bearer ${memberToken}`);
+    expect(restoreFits.status).toBe(200);
+    expect(restoreFits.body.data.restoredCount).toBe(3);
+    expect(restoreFits.body.data.page.parentPageId).toBe(chainIds[4]);
+
+    // Soft delete S1 again, then move S1's parent L5 deeper? Let's instead attach a 3-level
+    // subtree under L6 after creating it at root, OR delete S1 while under L6?
+    // Move S1 under L4? Wait: create a new 3-level subtree under L5, delete it, then move L5 under another root so L5 reaches depth 6!
+    const delSubtreeAgain = await request(app)
+      .delete(`/api/v1/pages/${s1.body.data.id}`)
+      .set('Authorization', `Bearer ${memberToken}`);
+    expect(delSubtreeAgain.status).toBe(200);
+
+    // Move L1 under a new root X so L5 shifts from depth 5 to depth 6 (L6 was deleted? No, L6 is child of L5, wait: L6 is at depth 6, so moving L1 under X makes L1=2..L5=6..L6=7 <= 8!).
+    const extraRoot = await request(app)
+      .post(`/api/v1/workspaces/${String(workspaceId)}/pages`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ title: 'Extra Root' });
+    expect(extraRoot.status).toBe(201);
+
+    const shiftL1 = await request(app)
+      .patch(`/api/v1/pages/${chainIds[0]}`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ parentPageId: extraRoot.body.data.id });
+    expect(shiftL1.status).toBe(200);
+
+    // Now L5 is at depth 6; restoring S1 (height 3) under L5 would reach depth 9 > 8,
+    // so S1 is detached to root while keeping S1 -> S2 -> S3 intact.
+    const restoreDetached = await request(app)
+      .post(`/api/v1/pages/${s1.body.data.id}/restore`)
+      .set('Authorization', `Bearer ${memberToken}`);
+    expect(restoreDetached.status).toBe(200);
+    expect(restoreDetached.body.data.restoredCount).toBe(3);
+    expect(restoreDetached.body.data.page.parentPageId).toBeNull();
+
+    const tree = await request(app)
+      .get(`/api/v1/workspaces/${String(workspaceId)}/page-tree`)
+      .set('Authorization', `Bearer ${memberToken}`);
+    const restoredRoot = tree.body.data.find((n: { title: string }) => n.title === 'S1');
+    expect(restoredRoot).toBeDefined();
+    expect(restoredRoot.children[0].title).toBe('S2');
+    expect(restoredRoot.children[0].children[0].title).toBe('S3');
+  });
 });

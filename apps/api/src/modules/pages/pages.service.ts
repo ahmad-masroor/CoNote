@@ -495,16 +495,6 @@ export async function restorePageForUser(
     throw new AppError('Page is not in trash', 400, 'PAGE_NOT_DELETED');
   }
 
-  // If the parent page is missing or still deleted, promote the restored page to root level.
-  let nextParentId: string | null = existing.parentPageId ? String(existing.parentPageId) : null;
-  if (nextParentId !== null) {
-    const activeMap = await loadWorkspacePageMap(workspaceId);
-    const parent = activeMap.get(nextParentId);
-    if (!parent || getDepthFromRoot(activeMap, nextParentId) + 1 > MAX_PAGE_TREE_DEPTH) {
-      nextParentId = null;
-    }
-  }
-
   const deletedBatchTime = existing.deletedAt ? new Date(existing.deletedAt).getTime() : null;
   const deletedPages = await PageModel.find({ workspaceId, isDeleted: true })
     .lean<PageLean[]>()
@@ -518,6 +508,29 @@ export async function restorePageForUser(
       : [existing];
 
   const idsToRestore = collectSubtreeIds(matchingBatchPages, pageId);
+  const restoredIdSet = new Set(idsToRestore);
+  const subtreePages = matchingBatchPages.filter((p) => restoredIdSet.has(String(p._id)));
+  const subtreeHeight = getSubtreeHeight(subtreePages, pageId);
+
+  if (subtreeHeight > MAX_PAGE_TREE_DEPTH) {
+    throw new AppError(
+      `Maximum page nesting depth (${MAX_PAGE_TREE_DEPTH}) exceeded`,
+      400,
+      'MAX_PAGE_DEPTH_EXCEEDED'
+    );
+  }
+
+  // If the original parent is missing/deleted, or restoring the full subtree under it would
+  // exceed MAX_PAGE_TREE_DEPTH, detach the restored subtree root to top-level so trashed
+  // pages remain recoverable without violating the depth cap.
+  let nextParentId: string | null = existing.parentPageId ? String(existing.parentPageId) : null;
+  if (nextParentId !== null) {
+    const activeMap = await loadWorkspacePageMap(workspaceId);
+    const parent = activeMap.get(nextParentId);
+    if (!parent || getDepthFromRoot(activeMap, nextParentId) + subtreeHeight > MAX_PAGE_TREE_DEPTH) {
+      nextParentId = null;
+    }
+  }
 
   await PageModel.findByIdAndUpdate(pageId, {
     $set: {
