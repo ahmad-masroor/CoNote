@@ -1,8 +1,10 @@
 import express, { type Application } from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
+import cookieParser from 'cookie-parser';
 import morgan from 'morgan';
 import { config } from './config/index.js';
+import { authRouter } from './modules/auth/auth.router.js';
 import { healthRouter, readinessHandler } from './modules/health/health.router.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { notFoundHandler } from './middleware/notFound.js';
@@ -23,9 +25,10 @@ export function createApp(): Application {
     })
   );
 
-  // Body parsers
+  // Body and cookie parsers
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+  app.use(cookieParser());
 
   // HTTP request logging (only non-test environments)
   if (config.NODE_ENV !== 'test') {
@@ -40,6 +43,7 @@ export function createApp(): Application {
   const apiV1Router = express.Router();
   apiV1Router.use('/health', healthRouter);
   apiV1Router.get('/ready', readinessHandler);
+  apiV1Router.use('/auth', authRouter);
 
   // Mount API v1 router
   app.use('/api/v1', apiV1Router);

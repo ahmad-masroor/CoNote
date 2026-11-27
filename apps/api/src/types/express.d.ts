@@ -6,6 +6,7 @@ export interface AuthenticatedUser {
   fullName: string;
   avatarUrl: string | null;
   color: string;
+  sessionId?: string;
 }
 
 export interface ActiveWorkspaceMembership {
