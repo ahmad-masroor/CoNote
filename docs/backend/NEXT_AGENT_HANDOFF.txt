@@ -1,0 +1,80 @@
+CoNote Backend Handoff — 2026-11-26 (Stage 2 Complete)
+======================================================
+
+Current repository state
+------------------------
+- Repository: D:\Hackathons\CoNote
+- Active branch: feature/backend-foundation
+- Stage 1 (MongoDB connection & readiness) and Stage 2 (Auth, Users, Workspaces, RBAC) are implemented and committed on feature/backend-foundation.
+- Hierarchical Pages were explicitly deferred to Stage 3 per owner instruction.
+- No changes were pushed and main was not modified.
+- Current worktree retains the unrelated README.md whitespace edit at line 139 (intentionally excluded from Stage 1 & Stage 2 commits).
+
+Product and ownership context
+-----------------------------
+CoNote is a collaborative notes workspace. The backend uses Node.js, Express,
+TypeScript, MongoDB/Mongoose, Socket.IO, and shared Zod contracts. The owner
+holds responsibility for the complete backend. The other teammate owns frontend
+implementation in apps/web. Do not modify frontend functionality.
+
+Stage 2 implementation summary
+------------------------------
+1. Shared Contracts (packages/contracts):
+   - Added packages/contracts/src/auth.ts and packages/contracts/src/workspaces.ts,
+     exported from packages/contracts/src/index.ts.
+2. Auth & Security Infrastructure (apps/api):
+   - Added bcryptjs, jsonwebtoken, express-rate-limit, and cookie-parser.
+   - Extended apps/api/src/config/index.ts with REFRESH_TOKEN_SECRET,
+     REFRESH_TOKEN_EXPIRES_IN, BCRYPT_ROUNDS (enforced >= 12 outside NODE_ENV=test),
+     and production secret validation.
+   - Added apps/api/src/lib/crypto.ts (bcrypt password hashing, SHA-256 / HMAC-SHA256
+     token hashing, HS256 JWT access token signing/verification, duration parsing,
+     presence palette picker).
+   - Added apps/api/src/types/express.d.ts, src/middleware/requireAuth.ts,
+     src/middleware/rateLimit.ts, and updated src/middleware/validate.ts to accept
+     ZodTypeAny (supporting .refine() schemas).
+3. Users & Auth Modules:
+   - Implemented UserModel (users collection, unique email index, passwordHash select: false)
+     and RefreshTokenModel (refresh_tokens collection, TTL index, familyId tracking).
+   - Implemented /api/v1/auth/{register,login,refresh,logout,me} with refresh token
+     rotation, reuse family revocation, and httpOnly cookie + JSON token delivery.
+   - Implemented /api/v1/users/{me,search} with sanitized DTOs.
+4. Workspaces & Permissions Modules:
+   - Implemented WorkspaceModel (workspaces collection, unique slug index) and
+     WorkspaceMembershipModel (workspace_memberships collection, unique {workspaceId, userId}).
+   - Implemented RBAC hierarchy and guards in modules/permissions/
+     (requireWorkspaceMember, requireWorkspaceRole, assertWorkspaceAccess).
+   - Implemented all 9 workspace & member endpoints under /api/v1/workspaces.
+5. Documentation:
+   - Added docs/backend/STAGE_2_AUTH_AND_WORKSPACES.md.
+   - Updated docs/planning/ROADMAP.md, docs/contracts/openapi.yaml, and .env.example.
+
+Verification commands
+---------------------
+From D:\Hackathons\CoNote:
+
+  git status --short --branch
+  npm run typecheck
+  npm test
+  npm run build
+  Get-Service -Name MongoDB
+  npm run start --workspace=@conote/api
+
+Note: As noted in Stage 1, npm run dev:api (tsx watch) previously hit
+uv_os_get_passwd ENOMEM in this Windows environment; use `npm run build`
+followed by `npm run start --workspace=@conote/api` to run the API locally.
+
+Next action (Stage 3)
+---------------------
+Wait for owner review of Stage 2. Once approved, begin Stage 3:
+- Hierarchical Pages module (apps/api/src/modules/pages) and shared Page contracts:
+  - Page Mongoose model (pages collection, indexes per docs/DATA_MODEL.md)
+  - GET /api/v1/workspaces/:wId/pages
+  - GET /api/v1/workspaces/:wId/page-tree
+  - POST /api/v1/workspaces/:wId/pages
+  - GET /api/v1/pages/:id
+  - PATCH /api/v1/pages/:id
+  - DELETE /api/v1/pages/:id (soft-delete cascade to descendants)
+  - POST /api/v1/pages/:id/restore
+- Enforce workspace membership & RBAC on all page endpoints.
+- Do not modify apps/web or push/modify main.

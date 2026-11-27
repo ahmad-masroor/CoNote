@@ -36,10 +36,10 @@ flowchart LR
 ---
 
 ### Phase 1: Authentication & Workspace Multi-Tenancy (Sprint 1)
-- [ ] User registration, login, logout, and token refresh endpoints.
-- [ ] Password hashing via Argon2id/Bcrypt.
-- [ ] MongoDB connection and Mongoose schemas for `User`, `Workspace`, `WorkspaceMembership`.
-- [ ] Workspace creation, invitation, and role enforcement (`owner`, `admin`, `member`, `guest`).
+- [x] User registration, login, logout, and token refresh endpoints.
+- [x] Password hashing via Argon2id/Bcrypt.
+- [x] MongoDB connection and Mongoose schemas for `User`, `Workspace`, `WorkspaceMembership`.
+- [x] Workspace creation, invitation, and role enforcement (`owner`, `admin`, `member`, `guest`).
 - [ ] Hierarchical page tree CRUD (`POST /workspaces/:id/pages`, `GET /workspaces/:id/page-tree`).
 - [ ] Frontend workspace switcher and dynamic sidebar page tree rendering.
 
