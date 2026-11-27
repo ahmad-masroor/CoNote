@@ -18,14 +18,33 @@ Always create feature branches off the latest `main` branch:
 - `docs/<doc-topic>` (e.g., `docs/update-api-contract`)
 - `chore/<task-name>` (e.g., `chore/ci-vitest-setup`)
 
-### Commit Guidelines
-Use clear, imperative commit messages:
-```
-feat(auth): implement refresh token rotation endpoint
-fix(realtime): prevent duplicate socket joins on reconnect
-docs(contracts): update block schema properties
-test(blocks): add optimistic locking conflict rejection test
-```
+### Commit Guidelines (Balanced Feature-Slice Commit Strategy)
+All commits must follow a **Balanced Feature-Slice Commit Strategy** (vertical feature slices — one domain per commit):
+
+1. **Format (Strict Single Type & Single Scope):**
+   - Always use `<type>(<single-scope>): <imperative summary>` (e.g., `feat(pages): ...`, `fix(auth): ...`, `docs(workspaces): ...`).
+   - Never use comma-separated types (`test,docs`) or multi-domain scopes (`users,auth`).
+   - Allowed types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `ci`.
+   - Examples:
+     ```
+     chore(deps): add argon2 password hashing dependency
+     feat(comments): add comment schemas and model
+     feat(db): add transaction helper
+     feat(comments): implement comment CRUD endpoints and tests
+     docs(comments): document comment endpoints and roadmap progress
+     ```
+
+2. **Granularity (Vertical Feature Slices — One Domain Per Commit):**
+   - **Dependencies:** Dedicated `chore(deps): ...` commit when installing or updating packages.
+   - **Contracts & Models:** Group a single domain's Zod schemas and Mongoose model together (e.g., `feat(comments): add comment schemas and model`) instead of splitting every file.
+   - **Infrastructure & Middleware:** One commit per distinct capability (e.g., `feat(db): add transaction helper`).
+   - **Endpoints & Logic:** Keep a single domain's service, router, controller, and unit/integration tests together in one self-verifying commit (e.g., `feat(comments): implement comment CRUD endpoints and tests`).
+   - **Documentation:** Group OpenAPI spec, stage docs, roadmap, and handoff updates for a completed slice into one `docs(<scope>): ...` commit.
+
+3. **Guardrails & Verification:**
+   - Run `npm run typecheck && npm test` (and `npm run build` at stage completion) before every commit so every commit compiles and passes independently.
+   - Always stage explicit file paths (`git add <files>`) — never run `git add .` — keeping `.env` and unrelated edits (such as the intentional unstaged `README.md` diff) untouched.
+   - Never modify `main` directly or push to any remote without explicit permission.
 
 ---
 
@@ -82,9 +101,12 @@ Before pushing your branch and opening a Pull Request, execute and verify all of
 npm run typecheck
 
 # 2. Run automated test suites
-npm run test
+npm test
 
-# 3. Verify clean git status (no untracked artifacts, .env, or node_modules)
+# 3. Build all workspaces
+npm run build
+
+# 4. Verify clean git status (no untracked artifacts, .env, or node_modules)
 git status
 ```
 
