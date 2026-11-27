@@ -40,7 +40,7 @@ flowchart LR
 - [x] Password hashing via Argon2id/Bcrypt.
 - [x] MongoDB connection and Mongoose schemas for `User`, `Workspace`, `WorkspaceMembership`.
 - [x] Workspace creation, invitation, and role enforcement (`owner`, `admin`, `member`, `guest`).
-- [ ] Hierarchical page tree CRUD (`POST /workspaces/:id/pages`, `GET /workspaces/:id/page-tree`).
+- [x] Hierarchical page tree CRUD (`POST /workspaces/:id/pages`, `GET /workspaces/:id/page-tree`).
 - [ ] Frontend workspace switcher and dynamic sidebar page tree rendering.
 
 ---
