@@ -587,4 +587,111 @@ describe('Auth & Session Security endpoints', () => {
     expect(dev3MeAfterAll.status).toBe(401);
     expect(dev3MeAfterAll.body.error.code).toBe('SESSION_REVOKED');
   });
+
+  it('rejects expired refresh tokens without issuing or rotating tokens', async () => {
+    const reg = await request(app).post('/api/v1/auth/register').send({
+      email: 'expired@example.com',
+      password: 'ExpiredPassword!123',
+      fullName: 'Expired User'
+    });
+    expect(reg.status).toBe(201);
+
+    const tokenBefore = stores.refreshTokens[0];
+    tokenBefore.expiresAt = new Date(Date.now() - 60_000);
+    const tokenCountBefore = stores.refreshTokens.length;
+
+    const refreshRes = await request(app)
+      .post('/api/v1/auth/refresh')
+      .send({ refreshToken: reg.body.data.refreshToken });
+
+    expect(refreshRes.status).toBe(401);
+    expect(refreshRes.body.error.code).toBe('REFRESH_TOKEN_EXPIRED');
+    expect(stores.refreshTokens).toHaveLength(tokenCountBefore);
+    expect(tokenBefore.revokedAt).toBeNull();
+  });
+
+  it('rejects a valid JWT when the underlying user no longer exists', async () => {
+    const reg = await request(app).post('/api/v1/auth/register').send({
+      email: 'deleted-user@example.com',
+      password: 'DeletedPassword!123',
+      fullName: 'Deleted User'
+    });
+    expect(reg.status).toBe(201);
+
+    // Delete the user record while keeping the signed JWT intact.
+    stores.users.length = 0;
+
+    const meRes = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${reg.body.data.accessToken}`);
+
+    expect(meRes.status).toBe(401);
+    expect(meRes.body.error.code).toBe('UNAUTHORIZED');
+    expect(meRes.body.error.message).toContain('no longer exists');
+  });
+
+  it('enforces separate strict rate limits on /login and /register and general limits on /logout and /refresh returning 429 RATE_LIMIT_EXCEEDED', async () => {
+    const express = (await import('express')).default;
+    const { errorHandler } = await import('../../middleware/errorHandler.js');
+    const { createAuthRouter } = await import('./auth.router.js');
+
+    const limitedApp = express();
+    limitedApp.use(express.json());
+    limitedApp.use(
+      '/api/v1/auth',
+      createAuthRouter({ strictMax: 2, generalMax: 3 })
+    );
+    limitedApp.use(errorHandler);
+
+    // /login strict bucket allows 2, rejects 3rd with 429 RATE_LIMIT_EXCEEDED
+    for (let i = 0; i < 2; i += 1) {
+      const res = await request(limitedApp).post('/api/v1/auth/login').send({
+        email: 'nobody@example.com',
+        password: 'WrongPassword!'
+      });
+      expect(res.status).toBe(401);
+    }
+
+    const loginLimited = await request(limitedApp).post('/api/v1/auth/login').send({
+      email: 'nobody@example.com',
+      password: 'WrongPassword!'
+    });
+    expect(loginLimited.status).toBe(429);
+    expect(loginLimited.body.success).toBe(false);
+    expect(loginLimited.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
+
+    // /register has an independent strict bucket (still allows 2 before 429)
+    for (let i = 0; i < 2; i += 1) {
+      const res = await request(limitedApp).post('/api/v1/auth/register').send({
+        email: 'bad-email',
+        password: 'short',
+        fullName: ''
+      });
+      expect(res.status).toBe(400);
+    }
+
+    const registerLimited = await request(limitedApp).post('/api/v1/auth/register').send({
+      email: 'bad-email',
+      password: 'short',
+      fullName: ''
+    });
+    expect(registerLimited.status).toBe(429);
+    expect(registerLimited.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
+
+    // /logout and /refresh share the general limiter (allows 3 total, rejects 4th with 429)
+    for (let i = 0; i < 2; i += 1) {
+      const res = await request(limitedApp).post('/api/v1/auth/logout').send({});
+      expect(res.status).toBe(200);
+    }
+    const refreshOk = await request(limitedApp).post('/api/v1/auth/refresh').send({});
+    expect(refreshOk.status).toBe(401);
+
+    const logoutLimited = await request(limitedApp).post('/api/v1/auth/logout').send({});
+    expect(logoutLimited.status).toBe(429);
+    expect(logoutLimited.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
+
+    const refreshLimited = await request(limitedApp).post('/api/v1/auth/refresh').send({});
+    expect(refreshLimited.status).toBe(429);
+    expect(refreshLimited.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
+  });
 });

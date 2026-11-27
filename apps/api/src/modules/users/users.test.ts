@@ -54,6 +54,14 @@ vi.mock('./users.model.js', () => {
           }
         })
       }),
+      findOne: (filter: { email?: string }) => ({
+        lean: () => ({
+          exec: async () => {
+            const user = stores.users.find((u) => u.email === filter.email);
+            return user ? stripPassword(user) : null;
+          }
+        })
+      }),
       findByIdAndUpdate: (
         id: string,
         update: { $set: Partial<Pick<StoredUser, 'fullName' | 'avatarUrl' | 'color'>> }
@@ -164,14 +172,63 @@ describe('Users endpoints', () => {
     expect(res.body.data.color).toBe('#7C3AED');
   });
 
-  it('searches users safely without exposing password hashes', async () => {
-    const res = await request(app)
+  it('enforces exact-email matching to prevent user enumeration while keeping invites working', async () => {
+    const partialEmail = await request(app)
       .get('/api/v1/users/search?email=bob')
       .set('Authorization', `Bearer ${aliceToken}`);
+    expect(partialEmail.status).toBe(200);
+    expect(partialEmail.body.data).toEqual([]);
 
-    expect(res.status).toBe(200);
-    expect(res.body.data).toHaveLength(1);
-    expect(res.body.data[0].email).toBe('bob.smith@example.com');
-    expect(res.body.data[0].passwordHash).toBeUndefined();
+    const partialName = await request(app)
+      .get('/api/v1/users/search?q=Bob')
+      .set('Authorization', `Bearer ${aliceToken}`);
+    expect(partialName.status).toBe(200);
+    expect(partialName.body.data).toEqual([]);
+
+    const domainProbe = await request(app)
+      .get('/api/v1/users/search?q=@example.com')
+      .set('Authorization', `Bearer ${aliceToken}`);
+    expect(domainProbe.status).toBe(200);
+    expect(domainProbe.body.data).toEqual([]);
+
+    const exactEmail = await request(app)
+      .get('/api/v1/users/search?email=bob.smith@example.com')
+      .set('Authorization', `Bearer ${aliceToken}`);
+    expect(exactEmail.status).toBe(200);
+    expect(exactEmail.body.data).toHaveLength(1);
+    expect(exactEmail.body.data[0].email).toBe('bob.smith@example.com');
+    expect(exactEmail.body.data[0].passwordHash).toBeUndefined();
+
+    const exactCaseInsensitiveQ = await request(app)
+      .get('/api/v1/users/search?q=BOB.SMITH@EXAMPLE.COM')
+      .set('Authorization', `Bearer ${aliceToken}`);
+    expect(exactCaseInsensitiveQ.status).toBe(200);
+    expect(exactCaseInsensitiveQ.body.data).toHaveLength(1);
+    expect(exactCaseInsensitiveQ.body.data[0].email).toBe('bob.smith@example.com');
+  });
+
+  it('rate-limits GET /api/v1/users/search per user and returns 429 RATE_LIMIT_EXCEEDED', async () => {
+    const express = (await import('express')).default;
+    const { errorHandler } = await import('../../middleware/errorHandler.js');
+    const { createUsersRouter } = await import('./users.router.js');
+
+    const limitedApp = express();
+    limitedApp.use(express.json());
+    limitedApp.use('/api/v1/users', createUsersRouter({ searchMax: 2 }));
+    limitedApp.use(errorHandler);
+
+    for (let i = 0; i < 2; i += 1) {
+      const res = await request(limitedApp)
+        .get('/api/v1/users/search?email=bob.smith@example.com')
+        .set('Authorization', `Bearer ${aliceToken}`);
+      expect(res.status).toBe(200);
+    }
+
+    const blocked = await request(limitedApp)
+      .get('/api/v1/users/search?email=bob.smith@example.com')
+      .set('Authorization', `Bearer ${aliceToken}`);
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.success).toBe(false);
+    expect(blocked.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
   });
 });

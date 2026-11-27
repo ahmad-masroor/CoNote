@@ -79,4 +79,17 @@ describe('API Foundation & Health Endpoints', () => {
     expect(res.body.error.timestamp).toBeDefined();
     expect(res.body.error.path).toBe('/api/v1/unknown-endpoint');
   });
+
+  it('disables trust proxy by default and configures it from TRUST_PROXY when enabled', async () => {
+    expect(app.get('trust proxy')).toBe(false);
+
+    vi.stubEnv('TRUST_PROXY', '1');
+    vi.resetModules();
+    const { createApp: createProxiedApp } = await import('./app.js');
+    const proxiedApp = createProxiedApp();
+    expect(proxiedApp.get('trust proxy')).toBe(1);
+
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
 });

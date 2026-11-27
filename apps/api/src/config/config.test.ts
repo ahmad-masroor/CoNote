@@ -143,4 +143,28 @@ describe('Environment configuration', () => {
 
     errorSpy.mockRestore();
   });
+
+  it('validates TRUST_PROXY safely (off by default, rejects permissive true) and rate-limit defaults', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const defaultCfg = loadConfig({ NODE_ENV: 'test' });
+    expect(defaultCfg.TRUST_PROXY).toBe(false);
+    expect(defaultCfg.AUTH_RATE_LIMIT_MAX_REQUESTS).toBeLessThan(defaultCfg.RATE_LIMIT_MAX_REQUESTS);
+    expect(defaultCfg.USER_SEARCH_RATE_LIMIT_MAX_REQUESTS).toBe(20);
+
+    const hopCfg = loadConfig({ NODE_ENV: 'test', TRUST_PROXY: '1' });
+    expect(hopCfg.TRUST_PROXY).toBe(1);
+
+    const presetCfg = loadConfig({ NODE_ENV: 'test', TRUST_PROXY: 'loopback' });
+    expect(presetCfg.TRUST_PROXY).toBe('loopback');
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'test',
+        TRUST_PROXY: 'true'
+      })
+    ).toThrow(/TRUST_PROXY/);
+
+    errorSpy.mockRestore();
+  });
 });

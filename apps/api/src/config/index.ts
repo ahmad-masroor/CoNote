@@ -94,8 +94,34 @@ const ConfigSchema = z
       )
       .default('7d'),
     BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
+    TRUST_PROXY: z
+      .string()
+      .trim()
+      .default('false')
+      .transform((value, ctx): boolean | number | string => {
+        const lower = value.toLowerCase();
+        if (lower === 'false' || lower === '0' || value === '') {
+          return false;
+        }
+        if (lower === 'true') {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message:
+              'TRUST_PROXY cannot be "true" because trusting all proxies allows IP spoofing; use "false", a hop count (e.g. 1), or a trusted proxy preset/IP'
+          });
+          return z.NEVER;
+        }
+        if (/^\d+$/.test(value)) {
+          return Number(value);
+        }
+        return value;
+      }),
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
     RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(100),
+    AUTH_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
+    AUTH_RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(10),
+    USER_SEARCH_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
+    USER_SEARCH_RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(20),
     LOG_LEVEL: z.enum(['error', 'warn', 'info', 'debug']).default('info')
   })
   .superRefine((data, ctx) => {

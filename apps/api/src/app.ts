@@ -15,6 +15,9 @@ import { notFoundHandler } from './middleware/notFound.js';
 export function createApp(): Application {
   const app = express();
 
+  // Reverse proxy trust (off by default to prevent X-Forwarded-For spoofing).
+  app.set('trust proxy', config.TRUST_PROXY);
+
   // Security headers
   app.use(helmet());
 

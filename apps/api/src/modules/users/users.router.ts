@@ -1,13 +1,34 @@
 import { Router } from 'express';
+import { createUserSearchRateLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth } from '../../middleware/requireAuth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import { getMeHandler, searchUsersHandler, updateMeHandler } from './users.controller.js';
 import { UpdateProfileRequestSchema, UserSearchQuerySchema } from './users.schema.js';
 
-export const usersRouter = Router();
+export interface UsersRouterRateLimitOptions {
+  searchWindowMs?: number;
+  searchMax?: number;
+}
 
-usersRouter.use(requireAuth);
+export function createUsersRouter(options?: UsersRouterRateLimitOptions): Router {
+  const router = Router();
+  const searchLimiter = createUserSearchRateLimiter({
+    windowMs: options?.searchWindowMs,
+    max: options?.searchMax
+  });
 
-usersRouter.get('/me', getMeHandler);
-usersRouter.patch('/me', validateRequest({ body: UpdateProfileRequestSchema }), updateMeHandler);
-usersRouter.get('/search', validateRequest({ query: UserSearchQuerySchema }), searchUsersHandler);
+  router.use(requireAuth);
+
+  router.get('/me', getMeHandler);
+  router.patch('/me', validateRequest({ body: UpdateProfileRequestSchema }), updateMeHandler);
+  router.get(
+    '/search',
+    searchLimiter,
+    validateRequest({ query: UserSearchQuerySchema }),
+    searchUsersHandler
+  );
+
+  return router;
+}
+
+export const usersRouter = createUsersRouter();
