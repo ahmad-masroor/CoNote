@@ -8,7 +8,16 @@ const ConfigSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().default(5000),
   CLIENT_ORIGIN: z.string().default('http://localhost:3000'),
-  MONGO_URI: z.string().default('mongodb://localhost:27017/conote'),
+  MONGO_URI: z
+    .string()
+    .trim()
+    .min(1, 'MONGO_URI must not be empty')
+    .refine(
+      (uri) => uri.startsWith('mongodb://') || uri.startsWith('mongodb+srv://'),
+      'MONGO_URI must be a MongoDB connection URI'
+    )
+    .default('mongodb://127.0.0.1:27017/conote_dev'),
+  MONGO_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(10000),
   JWT_SECRET: z.string().default('development_jwt_secret_change_in_production_min32chars'),
   JWT_EXPIRES_IN: z.string().default('7d'),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().default(15 * 60 * 1000),

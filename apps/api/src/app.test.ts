@@ -1,9 +1,25 @@
-import { describe, it, expect } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import request from 'supertest';
 import { createApp } from './app.js';
 
+const databaseState = vi.hoisted(() => ({
+  status: 'disconnected' as 'disconnected' | 'connecting' | 'connected' | 'disconnecting',
+  isConnected: false,
+  readyState: 0
+}));
+
+vi.mock('./db/connection.js', () => ({
+  getDatabaseStatus: () => databaseState
+}));
+
 describe('API Foundation & Health Endpoints', () => {
   const app = createApp();
+
+  beforeEach(() => {
+    databaseState.status = 'disconnected';
+    databaseState.isConnected = false;
+    databaseState.readyState = 0;
+  });
 
   it('GET /health returns 200 with status ok and service metadata', async () => {
     const res = await request(app).get('/health');
@@ -21,6 +37,37 @@ describe('API Foundation & Health Endpoints', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.status).toBe('ok');
+  });
+
+  it('liveness stays healthy while MongoDB is disconnected', async () => {
+    const res = await request(app).get('/health/live');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.status).toBe('ok');
+  });
+
+  it('readiness returns 503 while MongoDB is disconnected', async () => {
+    const res = await request(app).get('/ready');
+
+    expect(res.status).toBe(503);
+    expect(res.body).toMatchObject({
+      success: false,
+      data: { status: 'not_ready', checks: { database: 'disconnected' } }
+    });
+  });
+
+  it('readiness returns 200 when MongoDB is connected', async () => {
+    databaseState.status = 'connected';
+    databaseState.isConnected = true;
+    databaseState.readyState = 1;
+
+    const res = await request(app).get('/api/v1/health/ready');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      success: true,
+      data: { status: 'ready', checks: { database: 'connected' } }
+    });
   });
 
   it('returns standard 404 error shape for unknown routes', async () => {

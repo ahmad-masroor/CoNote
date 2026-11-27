@@ -3,7 +3,7 @@ import helmet from 'helmet';
 import cors from 'cors';
 import morgan from 'morgan';
 import { config } from './config/index.js';
-import { healthRouter } from './modules/health/health.router.js';
+import { healthRouter, readinessHandler } from './modules/health/health.router.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { notFoundHandler } from './middleware/notFound.js';
 
@@ -34,10 +34,12 @@ export function createApp(): Application {
 
   // Root health check endpoint
   app.use('/health', healthRouter);
+  app.get('/ready', readinessHandler);
 
   // API v1 prefix
   const apiV1Router = express.Router();
   apiV1Router.use('/health', healthRouter);
+  apiV1Router.get('/ready', readinessHandler);
 
   // Mount API v1 router
   app.use('/api/v1', apiV1Router);
