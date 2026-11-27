@@ -56,12 +56,18 @@
 - `GET /api/v1/health`: Detailed API service status.
 
 ### 2.2 Authentication & User Profile
-- `POST /api/v1/auth/register`: Create user account (`email`, `password`, `fullName`).
-- `POST /api/v1/auth/login`: Authenticate and receive access + refresh token.
-- `POST /api/v1/auth/logout`: Invalidate current refresh token.
-- `POST /api/v1/auth/refresh`: Rotate and issue new access token.
+- `POST /api/v1/auth/register`: Create user account (`email`, `password`, `fullName`); returns `{ user, accessToken }` and sets `HttpOnly` `conote_refresh_token` cookie.
+- `POST /api/v1/auth/login`: Authenticate; returns `{ user, accessToken }` and sets `HttpOnly` `conote_refresh_token` cookie.
+- `POST /api/v1/auth/logout`: Invalidate current session using `conote_refresh_token` cookie and clear cookie (requires `Origin`/`Referer` matching `CLIENT_ORIGIN`, else `403 CSRF_ORIGIN_MISMATCH`).
+- `POST /api/v1/auth/logout-all`: Revoke all active sessions for authenticated user and clear cookie (requires `Origin`/`Referer` matching `CLIENT_ORIGIN`).
+- `POST /api/v1/auth/refresh`: Rotate `conote_refresh_token` cookie and return `{ user, accessToken }` (requires `Origin`/`Referer` matching `CLIENT_ORIGIN`, else `403 CSRF_ORIGIN_MISMATCH`).
 - `GET /api/v1/auth/me`: Get authenticated user profile.
 - `PATCH /api/v1/users/me`: Update display name or preferences.
+
+#### Frontend Auth Integration
+- Include `credentials: 'include'` on `/api/v1/auth/*` `fetch()` calls so the browser sends/receives the `conote_refresh_token` cookie.
+- Do not store refresh tokens in JavaScript or `localStorage`; keep the short-lived `accessToken` in memory.
+- On `401` from an API call, call `POST /api/v1/auth/refresh` once and retry the request; if refresh fails, redirect to login.
 
 ### 2.3 Workspaces & Memberships
 - `POST /api/v1/workspaces`: Create a new workspace (`name`, `slug`).
