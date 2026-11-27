@@ -532,4 +532,69 @@ describe('Workspaces & RBAC endpoints', () => {
     expect(transfer.status).toBe(200);
     expect(transfer.body.data.role).toBe('owner');
   });
+
+  it('rejects rename, invite, role change, and member removal in archived workspaces while allowing unarchive', async () => {
+    const ws = await request(app)
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'Archive Guard WS', slug: 'archive-guard-ws' });
+    const workspaceId = ws.body.data.id as string;
+
+    const inviteMember = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ email: 'member@example.com', role: 'member' });
+    expect(inviteMember.status).toBe(201);
+
+    const archiveRes = await request(app)
+      .delete(`/api/v1/workspaces/${workspaceId}`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(archiveRes.status).toBe(200);
+    expect(archiveRes.body.data.isArchived).toBe(true);
+
+    // 1. Rename rejected
+    const renameRes = await request(app)
+      .patch(`/api/v1/workspaces/${workspaceId}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'Should Fail' });
+    expect(renameRes.status).toBe(400);
+    expect(renameRes.body.error.code).toBe('WORKSPACE_ARCHIVED');
+
+    // 2. Invite rejected
+    const inviteRes = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ email: 'outsider@example.com', role: 'guest' });
+    expect(inviteRes.status).toBe(400);
+    expect(inviteRes.body.error.code).toBe('WORKSPACE_ARCHIVED');
+
+    // 3. Role change rejected
+    const roleRes = await request(app)
+      .patch(`/api/v1/workspaces/${workspaceId}/members/${String(memberId)}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ role: 'admin' });
+    expect(roleRes.status).toBe(400);
+    expect(roleRes.body.error.code).toBe('WORKSPACE_ARCHIVED');
+
+    // 4. Member removal rejected (both admin kick and self-leave)
+    const removeRes = await request(app)
+      .delete(`/api/v1/workspaces/${workspaceId}/members/${String(memberId)}`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(removeRes.status).toBe(400);
+    expect(removeRes.body.error.code).toBe('WORKSPACE_ARCHIVED');
+
+    const selfLeaveRes = await request(app)
+      .delete(`/api/v1/workspaces/${workspaceId}/members/${String(memberId)}`)
+      .set('Authorization', `Bearer ${memberToken}`);
+    expect(selfLeaveRes.status).toBe(400);
+    expect(selfLeaveRes.body.error.code).toBe('WORKSPACE_ARCHIVED');
+
+    // Owner can still unarchive the workspace
+    const unarchiveRes = await request(app)
+      .patch(`/api/v1/workspaces/${workspaceId}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ isArchived: false });
+    expect(unarchiveRes.status).toBe(200);
+    expect(unarchiveRes.body.data.isArchived).toBe(false);
+  });
 });

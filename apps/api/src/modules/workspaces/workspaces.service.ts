@@ -173,6 +173,20 @@ export async function getWorkspaceDetails(
   return toWorkspaceDto(workspace, actorRole);
 }
 
+async function assertWorkspaceNotArchived(
+  workspaceId: string,
+  actionLabel: string
+): Promise<WorkspaceLean> {
+  const workspace = await WorkspaceModel.findById(workspaceId).lean<WorkspaceLean>().exec();
+  if (!workspace) {
+    throw new AppError('Workspace not found', 404, 'WORKSPACE_NOT_FOUND');
+  }
+  if (workspace.isArchived) {
+    throw new AppError(`Cannot ${actionLabel} in an archived workspace`, 400, 'WORKSPACE_ARCHIVED');
+  }
+  return workspace;
+}
+
 export async function updateWorkspace(
   workspaceId: string,
   actorRole: WorkspaceRole,
@@ -184,6 +198,16 @@ export async function updateWorkspace(
       403,
       'INSUFFICIENT_PERMISSIONS'
     );
+  }
+
+  const existingWorkspace = await WorkspaceModel.findById(workspaceId).lean<WorkspaceLean>().exec();
+  if (!existingWorkspace) {
+    throw new AppError('Workspace not found', 404, 'WORKSPACE_NOT_FOUND');
+  }
+
+  // Allow owner to unarchive (isArchived: false), while blocking all other updates on archived workspaces.
+  if (existingWorkspace.isArchived && input.isArchived !== false) {
+    throw new AppError('Cannot update an archived workspace', 400, 'WORKSPACE_ARCHIVED');
   }
 
   if (input.slug !== undefined) {
@@ -291,6 +315,8 @@ export async function inviteWorkspaceMember(
     );
   }
 
+  await assertWorkspaceNotArchived(workspaceId, 'invite members');
+
   const targetUser = await UserModel.findOne({ email: input.email.trim().toLowerCase() })
     .lean<UserLean>()
     .exec();
@@ -357,6 +383,8 @@ export async function updateWorkspaceMemberRole(
       );
     }
   }
+
+  await assertWorkspaceNotArchived(workspaceId, 'update member roles');
 
   if (newRole === 'owner') {
     if (actorRole !== 'owner') {
@@ -432,6 +460,8 @@ export async function removeWorkspaceMember(
       );
     }
   }
+
+  await assertWorkspaceNotArchived(workspaceId, 'remove members');
 
   await WorkspaceMembershipModel.deleteOne({ _id: targetMembership._id }).exec();
 
