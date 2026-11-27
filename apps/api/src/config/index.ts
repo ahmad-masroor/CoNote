@@ -1,17 +1,73 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
-// Load .env if present
-dotenv.config();
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const API_DOTENV_PATH = resolve(process.cwd(), '.env');
+const ROOT_DOTENV_PATH = resolve(__dirname, '../../../../.env');
 
-const DEFAULT_DEV_JWT_SECRET = 'development_jwt_secret_change_in_production_min32chars';
-const DEFAULT_DEV_REFRESH_SECRET = 'development_refresh_secret_change_in_production_min32chars';
+// Load .env outside test runs so test suites remain isolated from developer local files.
+if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+  if (existsSync(API_DOTENV_PATH)) {
+    dotenv.config({ path: API_DOTENV_PATH });
+  } else if (existsSync(ROOT_DOTENV_PATH)) {
+    dotenv.config({ path: ROOT_DOTENV_PATH });
+  } else {
+    dotenv.config();
+  }
+}
+
+const DURATION_REGEX = /^\d+(ms|s|m|h|d)$/i;
+
+const KNOWN_INSECURE_SECRETS = new Set([
+  'development_jwt_secret_change_in_production_min32chars',
+  'development_refresh_secret_change_in_production_min32chars',
+  'replace_with_a_secure_random_string_min_32_chars',
+  'replace_with_a_separate_secure_random_string_min_32_chars',
+  'replace_with_a_secure_random_jwt_secret_at_least_32_chars',
+  'replace_with_a_different_random_refresh_secret_at_least_32_chars'
+]);
+
+const PLACEHOLDER_PREFIX_REGEX =
+  /^(replace[-_]with|change[-_]me|example[-_]|your[-_]|placeholder|<replace)/i;
+
+export function isPlaceholderOrWeakSecret(secret: string): boolean {
+  const normalized = secret.trim();
+  if (KNOWN_INSECURE_SECRETS.has(normalized.toLowerCase())) {
+    return true;
+  }
+  if (PLACEHOLDER_PREFIX_REGEX.test(normalized)) {
+    return true;
+  }
+  // Reject trivial single-character repeated strings (e.g. "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").
+  if (new Set(normalized).size < 8) {
+    return true;
+  }
+  return false;
+}
+
+function makeSecretSchema(variableName: string) {
+  return z
+    .string({
+      required_error: `${variableName} is required`,
+      invalid_type_error: `${variableName} must be a string`
+    })
+    .trim()
+    .min(32, `${variableName} must be at least 32 characters`)
+    .refine(
+      (value) => !isPlaceholderOrWeakSecret(value),
+      `${variableName} must not use an example placeholder or low-entropy value`
+    );
+}
 
 const ConfigSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-    PORT: z.coerce.number().default(5000),
-    CLIENT_ORIGIN: z.string().default('http://localhost:3000'),
+    PORT: z.coerce.number().int().positive().default(5000),
+    CLIENT_ORIGIN: z.string().trim().min(1).default('http://localhost:3000'),
     MONGO_URI: z
       .string()
       .trim()
@@ -22,13 +78,21 @@ const ConfigSchema = z
       )
       .default('mongodb://127.0.0.1:27017/conote_dev'),
     MONGO_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(10000),
-    JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters').default(DEFAULT_DEV_JWT_SECRET),
-    JWT_EXPIRES_IN: z.string().trim().min(1).default('7d'),
-    REFRESH_TOKEN_SECRET: z
+    JWT_SECRET: makeSecretSchema('JWT_SECRET'),
+    JWT_EXPIRES_IN: z
       .string()
-      .min(32, 'REFRESH_TOKEN_SECRET must be at least 32 characters')
-      .default(DEFAULT_DEV_REFRESH_SECRET),
-    REFRESH_TOKEN_EXPIRES_IN: z.string().trim().min(1).default('7d'),
+      .trim()
+      .regex(DURATION_REGEX, 'JWT_EXPIRES_IN must be a valid duration (e.g. 15m, 1h, 7d)')
+      .default('15m'),
+    REFRESH_TOKEN_SECRET: makeSecretSchema('REFRESH_TOKEN_SECRET'),
+    REFRESH_TOKEN_EXPIRES_IN: z
+      .string()
+      .trim()
+      .regex(
+        DURATION_REGEX,
+        'REFRESH_TOKEN_EXPIRES_IN must be a valid duration (e.g. 7d, 30d)'
+      )
+      .default('7d'),
     BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
     RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(100),
@@ -43,39 +107,44 @@ const ConfigSchema = z
       });
     }
 
-    if (data.NODE_ENV === 'production') {
-      if (data.JWT_SECRET === DEFAULT_DEV_JWT_SECRET) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['JWT_SECRET'],
-          message: 'JWT_SECRET must be explicitly configured in production'
-        });
-      }
-      if (data.REFRESH_TOKEN_SECRET === DEFAULT_DEV_REFRESH_SECRET) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['REFRESH_TOKEN_SECRET'],
-          message: 'REFRESH_TOKEN_SECRET must be explicitly configured in production'
-        });
-      }
-      if (data.JWT_SECRET === data.REFRESH_TOKEN_SECRET) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['REFRESH_TOKEN_SECRET'],
-          message: 'REFRESH_TOKEN_SECRET must differ from JWT_SECRET in production'
-        });
-      }
+    if (data.JWT_SECRET === data.REFRESH_TOKEN_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['REFRESH_TOKEN_SECRET'],
+        message: 'REFRESH_TOKEN_SECRET must differ from JWT_SECRET'
+      });
     }
   });
 
 export type Config = z.infer<typeof ConfigSchema>;
 
+function normalizeInputEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const effectiveEnv: NodeJS.ProcessEnv = { ...env };
+  const nodeEnv = effectiveEnv.NODE_ENV ?? 'development';
+
+  // Generate ephemeral per-process test secrets only in test mode when not explicitly supplied.
+  if (nodeEnv === 'test') {
+    if (effectiveEnv.JWT_SECRET === undefined) {
+      effectiveEnv.JWT_SECRET = randomBytes(32).toString('hex');
+    }
+    if (effectiveEnv.REFRESH_TOKEN_SECRET === undefined) {
+      effectiveEnv.REFRESH_TOKEN_SECRET = randomBytes(32).toString('hex');
+    }
+  }
+
+  return effectiveEnv;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const parsed = ConfigSchema.safeParse(env);
+  const parsed = ConfigSchema.safeParse(normalizeInputEnv(env));
 
   if (!parsed.success) {
-    console.error('Invalid environment configuration:', parsed.error.format());
-    throw new Error('Invalid application configuration');
+    const issueSummary = parsed.error.issues
+      .map((issue) => `${issue.path.join('.') || 'config'}: ${issue.message}`)
+      .join('; ');
+    // Never log env values or secrets — only variable names and validation messages.
+    console.error(`Invalid environment configuration: ${issueSummary}`);
+    throw new Error(`Invalid application configuration (${issueSummary})`);
   }
 
   return parsed.data;
