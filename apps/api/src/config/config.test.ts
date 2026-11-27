@@ -167,4 +167,57 @@ describe('Environment configuration', () => {
 
     errorSpy.mockRestore();
   });
+
+  it('derives COOKIE_SECURE/COOKIE_SAMESITE safely, requires explicit flag for SameSite=None, and rejects wildcard CLIENT_ORIGIN', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const devCfg = loadConfig({ NODE_ENV: 'test' });
+    expect(devCfg.COOKIE_SECURE).toBe(false);
+    expect(devCfg.COOKIE_SAMESITE).toBe('lax');
+    expect(devCfg.COOKIE_ALLOW_SAMESITE_NONE).toBe(false);
+
+    const prodCfg = loadConfig({
+      NODE_ENV: 'production',
+      JWT_SECRET: VALID_JWT_SECRET,
+      REFRESH_TOKEN_SECRET: VALID_REFRESH_SECRET
+    });
+    expect(prodCfg.COOKIE_SECURE).toBe(true);
+    expect(prodCfg.COOKIE_SAMESITE).toBe('lax');
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        JWT_SECRET: VALID_JWT_SECRET,
+        REFRESH_TOKEN_SECRET: VALID_REFRESH_SECRET,
+        COOKIE_SAMESITE: 'none'
+      })
+    ).toThrow(/COOKIE_ALLOW_SAMESITE_NONE/);
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'test',
+        COOKIE_SAMESITE: 'none',
+        COOKIE_ALLOW_SAMESITE_NONE: 'true'
+      })
+    ).toThrow(/COOKIE_SECURE/);
+
+    const crossSiteCfg = loadConfig({
+      NODE_ENV: 'production',
+      JWT_SECRET: VALID_JWT_SECRET,
+      REFRESH_TOKEN_SECRET: VALID_REFRESH_SECRET,
+      COOKIE_SAMESITE: 'none',
+      COOKIE_ALLOW_SAMESITE_NONE: 'true'
+    });
+    expect(crossSiteCfg.COOKIE_SAMESITE).toBe('none');
+    expect(crossSiteCfg.COOKIE_SECURE).toBe(true);
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'test',
+        CLIENT_ORIGIN: '*'
+      })
+    ).toThrow(/CLIENT_ORIGIN/);
+
+    errorSpy.mockRestore();
+  });
 });

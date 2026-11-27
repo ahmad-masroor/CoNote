@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { requireTrustedOrigin } from '../../middleware/csrfOrigin.js';
 import {
   createAuthRateLimiter,
   createStrictAuthRateLimiter
@@ -17,8 +18,6 @@ import {
 } from './auth.controller.js';
 import {
   LoginRequestSchema,
-  LogoutRequestSchema,
-  RefreshTokenRequestSchema,
   RegisterRequestSchema,
   SessionIdParamSchema
 } from './auth.schema.js';
@@ -61,16 +60,16 @@ export function createAuthRouter(options?: AuthRouterRateLimitOptions): Router {
   router.post(
     '/refresh',
     generalAuthLimiter,
-    validateRequest({ body: RefreshTokenRequestSchema }),
+    requireTrustedOrigin,
     refreshHandler
   );
   router.post(
     '/logout',
     generalAuthLimiter,
-    validateRequest({ body: LogoutRequestSchema }),
+    requireTrustedOrigin,
     logoutHandler
   );
-  router.post('/logout-all', generalAuthLimiter, requireAuth, logoutAllHandler);
+  router.post('/logout-all', generalAuthLimiter, requireTrustedOrigin, requireAuth, logoutAllHandler);
   router.get('/sessions', generalAuthLimiter, requireAuth, listSessionsHandler);
   router.delete(
     '/sessions/:sessionId',

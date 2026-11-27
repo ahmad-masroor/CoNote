@@ -63,11 +63,59 @@ function makeSecretSchema(variableName: string) {
     );
 }
 
+export function parseAllowedOrigins(clientOrigin: string): string[] {
+  const entries = clientOrigin
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+
+  if (entries.length === 0) {
+    throw new Error('CLIENT_ORIGIN must contain at least one valid origin');
+  }
+
+  return entries.map((entry) => {
+    if (entry === '*') {
+      throw new Error('CLIENT_ORIGIN must not contain wildcard "*" when credentials are enabled');
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(entry);
+    } catch {
+      throw new Error(`CLIENT_ORIGIN contains invalid URL "${entry}"`);
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error(`CLIENT_ORIGIN "${entry}" must use http: or https:`);
+    }
+    if (parsed.origin !== entry.replace(/\/+$/, '')) {
+      throw new Error(`CLIENT_ORIGIN "${entry}" must be an exact origin without path or query`);
+    }
+    return parsed.origin;
+  });
+}
+
+const BooleanFlagSchema = z
+  .enum(['true', 'false'])
+  .transform((value) => value === 'true');
+
 const ConfigSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().positive().default(5000),
-    CLIENT_ORIGIN: z.string().trim().min(1).default('http://localhost:3000'),
+    CLIENT_ORIGIN: z
+      .string()
+      .trim()
+      .min(1)
+      .default('http://localhost:3000')
+      .superRefine((value, ctx) => {
+        try {
+          parseAllowedOrigins(value);
+        } catch (error) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: error instanceof Error ? error.message : 'Invalid CLIENT_ORIGIN'
+          });
+        }
+      }),
     MONGO_URI: z
       .string()
       .trim()
@@ -94,6 +142,9 @@ const ConfigSchema = z
       )
       .default('7d'),
     BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
+    COOKIE_SECURE: BooleanFlagSchema.optional(),
+    COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+    COOKIE_ALLOW_SAMESITE_NONE: BooleanFlagSchema.default('false'),
     TRUST_PROXY: z
       .string()
       .trim()
@@ -140,7 +191,31 @@ const ConfigSchema = z
         message: 'REFRESH_TOKEN_SECRET must differ from JWT_SECRET'
       });
     }
-  });
+
+    const effectiveCookieSecure = data.COOKIE_SECURE ?? data.NODE_ENV === 'production';
+
+    if (data.COOKIE_SAMESITE === 'none') {
+      if (!data.COOKIE_ALLOW_SAMESITE_NONE) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['COOKIE_SAMESITE'],
+          message:
+            'COOKIE_SAMESITE="none" is disabled unless COOKIE_ALLOW_SAMESITE_NONE=true is explicitly set'
+        });
+      }
+      if (!effectiveCookieSecure) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['COOKIE_SECURE'],
+          message: 'COOKIE_SAMESITE="none" requires COOKIE_SECURE=true'
+        });
+      }
+    }
+  })
+  .transform((data) => ({
+    ...data,
+    COOKIE_SECURE: data.COOKIE_SECURE ?? data.NODE_ENV === 'production'
+  }));
 
 export type Config = z.infer<typeof ConfigSchema>;
 

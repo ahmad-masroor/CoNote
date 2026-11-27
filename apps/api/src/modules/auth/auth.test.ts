@@ -316,7 +316,43 @@ vi.mock('./refreshToken.model.js', async () => {
   };
 });
 
+import express from 'express';
+import cookieParser from 'cookie-parser';
 import { createApp } from '../../app.js';
+import { errorHandler } from '../../middleware/errorHandler.js';
+import { createAuthRouter } from './auth.router.js';
+
+const TRUSTED_ORIGIN = 'http://localhost:3000';
+
+function createIsolatedAuthApp(options?: { strictMax?: number; generalMax?: number }) {
+  const isolated = express();
+  isolated.use(express.json());
+  isolated.use(cookieParser());
+  isolated.use(
+    '/api/v1/auth',
+    createAuthRouter({
+      strictMax: options?.strictMax ?? 50,
+      generalMax: options?.generalMax ?? 100
+    })
+  );
+  isolated.use(errorHandler);
+  return isolated;
+}
+
+function extractCookiePair(res: request.Response, cookieName = 'conote_refresh_token'): string {
+  const setCookies = res.headers['set-cookie'];
+  const headerList = Array.isArray(setCookies) ? setCookies : setCookies ? [setCookies] : [];
+  const match = headerList.find((c) => c.startsWith(`${cookieName}=`));
+  if (!match) {
+    throw new Error(`Expected Set-Cookie header for ${cookieName}`);
+  }
+  return match.split(';')[0];
+}
+
+function extractCookieRawValue(res: request.Response, cookieName = 'conote_refresh_token'): string {
+  const pair = extractCookiePair(res, cookieName);
+  return decodeURIComponent(pair.slice(`${cookieName}=`.length));
+}
 
 describe('Auth & Session Security endpoints', () => {
   const app = createApp();
@@ -327,7 +363,7 @@ describe('Auth & Session Security endpoints', () => {
     stores.refreshTokens.length = 0;
   });
 
-  it('registers with Argon2id hash, creates persistent session + hashed refresh token, and sets cookie', async () => {
+  it('registers with Argon2id hash, creates persistent session + hashed refresh token, sets HttpOnly cookie, and omits refreshToken from JSON body', async () => {
     const res = await request(app)
       .post('/api/v1/auth/register')
       .set('User-Agent', 'CoNote-Vitest/1.0')
@@ -342,9 +378,17 @@ describe('Auth & Session Security endpoints', () => {
     expect(res.body.data.user.email).toBe('alice@example.com');
     expect(res.body.data.user.passwordHash).toBeUndefined();
     expect(typeof res.body.data.accessToken).toBe('string');
-    expect(typeof res.body.data.refreshToken).toBe('string');
-    expect(res.headers['set-cookie']?.[0]).toContain('conote_refresh_token=');
-    expect(res.headers['set-cookie']?.[0]).toContain('HttpOnly');
+    expect(res.body.data.refreshToken).toBeUndefined();
+
+    const setCookieHeader = res.headers['set-cookie']?.[0] ?? '';
+    expect(setCookieHeader).toContain('conote_refresh_token=');
+    expect(setCookieHeader).toContain('HttpOnly');
+    expect(setCookieHeader).toContain('Path=/api/v1/auth');
+    expect(setCookieHeader).toContain('SameSite=Lax');
+    expect(setCookieHeader).not.toContain('Secure');
+
+    const rawRefresh = extractCookieRawValue(res);
+    expect(rawRefresh.length).toBeGreaterThan(20);
 
     // Stored user password uses Argon2id and never plaintext
     expect(stores.users).toHaveLength(1);
@@ -355,18 +399,19 @@ describe('Auth & Session Security endpoints', () => {
     expect(stores.sessions).toHaveLength(1);
     expect(stores.sessions[0].userAgent).toBe('CoNote-Vitest/1.0');
     expect(stores.refreshTokens).toHaveLength(1);
-    expect(stores.refreshTokens[0].tokenHash).not.toBe(res.body.data.refreshToken);
+    expect(stores.refreshTokens[0].tokenHash).not.toBe(rawRefresh);
     expect(stores.refreshTokens[0].tokenHash).toHaveLength(64);
   });
 
   it('rejects duplicate email registration with 409', async () => {
-    await request(app).post('/api/v1/auth/register').send({
+    const isolatedApp = createIsolatedAuthApp();
+    await request(isolatedApp).post('/api/v1/auth/register').send({
       email: 'alice@example.com',
       password: 'SecurePassword!123',
       fullName: 'Alice'
     });
 
-    const dup = await request(app).post('/api/v1/auth/register').send({
+    const dup = await request(isolatedApp).post('/api/v1/auth/register').send({
       email: 'ALICE@example.com',
       password: 'SecurePassword!123',
       fullName: 'Alice Clone'
@@ -377,34 +422,38 @@ describe('Auth & Session Security endpoints', () => {
   });
 
   it('logs in with valid credentials and rejects invalid credentials generically', async () => {
-    await request(app).post('/api/v1/auth/register').send({
+    const isolatedApp = createIsolatedAuthApp();
+    await request(isolatedApp).post('/api/v1/auth/register').send({
       email: 'bob@example.com',
       password: 'BobPassword!123',
       fullName: 'Bob Builder'
     });
 
-    const badPass = await request(app).post('/api/v1/auth/login').send({
+    const badPass = await request(isolatedApp).post('/api/v1/auth/login').send({
       email: 'bob@example.com',
       password: 'WrongPassword!'
     });
     expect(badPass.status).toBe(401);
     expect(badPass.body.error.code).toBe('INVALID_CREDENTIALS');
 
-    const ok = await request(app).post('/api/v1/auth/login').send({
+    const ok = await request(isolatedApp).post('/api/v1/auth/login').send({
       email: 'bob@example.com',
       password: 'BobPassword!123'
     });
     expect(ok.status).toBe(200);
     expect(ok.body.data.user.email).toBe('bob@example.com');
+    expect(ok.body.data.refreshToken).toBeUndefined();
+    expect(ok.headers['set-cookie']?.[0]).toContain('conote_refresh_token=');
     expect(stores.sessions).toHaveLength(2);
   });
 
   it('rejects missing, expired, or invalid JWT access tokens on protected routes', async () => {
-    const unauth = await request(app).get('/api/v1/auth/me');
+    const isolatedApp = createIsolatedAuthApp();
+    const unauth = await request(isolatedApp).get('/api/v1/auth/me');
     expect(unauth.status).toBe(401);
     expect(unauth.body.error.code).toBe('UNAUTHORIZED');
 
-    const reg = await request(app).post('/api/v1/auth/register').send({
+    const reg = await request(isolatedApp).post('/api/v1/auth/register').send({
       email: 'carol@example.com',
       password: 'CarolPassword!123',
       fullName: 'Carol Danvers'
@@ -419,51 +468,55 @@ describe('Auth & Session Security endpoints', () => {
       '-5s'
     );
 
-    const expiredRes = await request(app)
+    const expiredRes = await request(isolatedApp)
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${expiredJwt}`);
     expect(expiredRes.status).toBe(401);
     expect(expiredRes.body.error.code).toBe('UNAUTHORIZED');
 
-    const me = await request(app)
+    const me = await request(isolatedApp)
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${reg.body.data.accessToken}`);
     expect(me.status).toBe(200);
     expect(me.body.data.user.email).toBe('carol@example.com');
   });
 
-  it('rotates refresh tokens, rejects expired tokens, and revokes the session on token reuse', async () => {
+  it('rotates refresh tokens via cookie, rejects expired tokens, and revokes the session on token reuse', async () => {
     const reg = await request(app).post('/api/v1/auth/register').send({
       email: 'dave@example.com',
       password: 'DavePassword!123',
       fullName: 'Dave'
     });
 
-    const token1 = reg.body.data.refreshToken;
+    const cookie1 = extractCookiePair(reg);
     const access1 = reg.body.data.accessToken;
 
     const rotated = await request(app)
       .post('/api/v1/auth/refresh')
-      .send({ refreshToken: token1 });
+      .set('Origin', TRUSTED_ORIGIN)
+      .set('Cookie', cookie1);
 
     expect(rotated.status).toBe(200);
-    const token2 = rotated.body.data.refreshToken;
+    expect(rotated.body.data.refreshToken).toBeUndefined();
+    const cookie2 = extractCookiePair(rotated);
     const access2 = rotated.body.data.accessToken;
-    expect(token2).not.toBe(token1);
+    expect(cookie2).not.toBe(cookie1);
     expect(stores.refreshTokens[0].revokedAt).not.toBeNull();
 
-    // Reusing old token1 triggers family AND session revocation
+    // Reusing old cookie1 triggers family AND session revocation
     const reuseAttempt = await request(app)
       .post('/api/v1/auth/refresh')
-      .send({ refreshToken: token1 });
+      .set('Origin', TRUSTED_ORIGIN)
+      .set('Cookie', cookie1);
     expect(reuseAttempt.status).toBe(401);
     expect(reuseAttempt.body.error.code).toBe('REFRESH_TOKEN_REUSED');
     expect(stores.sessions[0].revokedReason).toBe('token_reuse');
 
-    // Newly issued token2 is also revoked
+    // Newly issued cookie2 is also revoked
     const token2Attempt = await request(app)
       .post('/api/v1/auth/refresh')
-      .send({ refreshToken: token2 });
+      .set('Origin', TRUSTED_ORIGIN)
+      .set('Cookie', cookie2);
     expect(token2Attempt.status).toBe(401);
     expect(token2Attempt.body.error.code).toBe('REFRESH_TOKEN_REUSED');
 
@@ -479,12 +532,14 @@ describe('Auth & Session Security endpoints', () => {
       email: 'dave@example.com',
       password: 'DavePassword!123'
     });
+    const login2Cookie = extractCookiePair(login2);
     const latestTokenRecord = stores.refreshTokens[stores.refreshTokens.length - 1];
     latestTokenRecord.expiresAt = new Date(Date.now() - 1000);
 
     const expiredRefresh = await request(app)
       .post('/api/v1/auth/refresh')
-      .send({ refreshToken: login2.body.data.refreshToken });
+      .set('Origin', TRUSTED_ORIGIN)
+      .set('Cookie', login2Cookie);
     expect(expiredRefresh.status).toBe(401);
     expect(expiredRefresh.body.error.code).toBe('REFRESH_TOKEN_EXPIRED');
 
@@ -556,16 +611,24 @@ describe('Auth & Session Security endpoints', () => {
       .set('Authorization', `Bearer ${otherUser.body.data.accessToken}`);
     expect(crossUserRevoke.status).toBe(404);
 
-    // Logout dev2 via refresh token
+    // Logout dev2 via refresh cookie (clears cookie with matching attributes)
+    const dev2Cookie = extractCookiePair(dev2);
     const logoutRes = await request(app)
       .post('/api/v1/auth/logout')
-      .send({ refreshToken: dev2.body.data.refreshToken });
+      .set('Origin', TRUSTED_ORIGIN)
+      .set('Cookie', dev2Cookie);
     expect(logoutRes.status).toBe(200);
     expect(logoutRes.body.data.loggedOut).toBe(true);
+    const clearedCookie = logoutRes.headers['set-cookie']?.[0] ?? '';
+    expect(clearedCookie).toContain('conote_refresh_token=;');
+    expect(clearedCookie).toContain('Path=/api/v1/auth');
+    expect(clearedCookie).toContain('HttpOnly');
+    expect(clearedCookie).toContain('SameSite=Lax');
 
     const dev2Refresh = await request(app)
       .post('/api/v1/auth/refresh')
-      .send({ refreshToken: dev2.body.data.refreshToken });
+      .set('Origin', TRUSTED_ORIGIN)
+      .set('Cookie', dev2Cookie);
     expect(dev2Refresh.status).toBe(401);
 
     // dev3 still works until logout-all
@@ -576,10 +639,12 @@ describe('Auth & Session Security endpoints', () => {
 
     const logoutAllRes = await request(app)
       .post('/api/v1/auth/logout-all')
+      .set('Origin', TRUSTED_ORIGIN)
       .set('Authorization', `Bearer ${dev3.body.data.accessToken}`);
     expect(logoutAllRes.status).toBe(200);
     expect(logoutAllRes.body.data.loggedOut).toBe(true);
     expect(logoutAllRes.body.data.revokedSessions).toBe(1);
+    expect(logoutAllRes.headers['set-cookie']?.[0]).toContain('conote_refresh_token=;');
 
     const dev3MeAfterAll = await request(app)
       .get('/api/v1/auth/me')
@@ -589,20 +654,23 @@ describe('Auth & Session Security endpoints', () => {
   });
 
   it('rejects expired refresh tokens without issuing or rotating tokens', async () => {
-    const reg = await request(app).post('/api/v1/auth/register').send({
+    const isolatedApp = createIsolatedAuthApp();
+    const reg = await request(isolatedApp).post('/api/v1/auth/register').send({
       email: 'expired@example.com',
       password: 'ExpiredPassword!123',
       fullName: 'Expired User'
     });
     expect(reg.status).toBe(201);
 
+    const regCookie = extractCookiePair(reg);
     const tokenBefore = stores.refreshTokens[0];
     tokenBefore.expiresAt = new Date(Date.now() - 60_000);
     const tokenCountBefore = stores.refreshTokens.length;
 
-    const refreshRes = await request(app)
+    const refreshRes = await request(isolatedApp)
       .post('/api/v1/auth/refresh')
-      .send({ refreshToken: reg.body.data.refreshToken });
+      .set('Origin', TRUSTED_ORIGIN)
+      .set('Cookie', regCookie);
 
     expect(refreshRes.status).toBe(401);
     expect(refreshRes.body.error.code).toBe('REFRESH_TOKEN_EXPIRED');
@@ -610,8 +678,127 @@ describe('Auth & Session Security endpoints', () => {
     expect(tokenBefore.revokedAt).toBeNull();
   });
 
-  it('rejects a valid JWT when the underlying user no longer exists', async () => {
+  it('rejects refresh and logout with 401 when only a body refreshToken is sent without cookie', async () => {
     const reg = await request(app).post('/api/v1/auth/register').send({
+      email: 'cookieonly@example.com',
+      password: 'CookieOnlyPassword!123',
+      fullName: 'Cookie Only'
+    });
+    expect(reg.status).toBe(201);
+    expect(reg.body.data.refreshToken).toBeUndefined();
+
+    const rawRefreshToken = extractCookieRawValue(reg);
+
+    const bodyOnlyRefresh = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Origin', TRUSTED_ORIGIN)
+      .send({ refreshToken: rawRefreshToken });
+    expect(bodyOnlyRefresh.status).toBe(401);
+    expect(bodyOnlyRefresh.body.error.code).toBe('REFRESH_TOKEN_REQUIRED');
+
+    const bodyOnlyLogout = await request(app)
+      .post('/api/v1/auth/logout')
+      .set('Origin', TRUSTED_ORIGIN)
+      .send({ refreshToken: rawRefreshToken });
+    expect(bodyOnlyLogout.status).toBe(401);
+    expect(bodyOnlyLogout.body.error.code).toBe('REFRESH_TOKEN_REQUIRED');
+  });
+
+  it('enforces Origin/Referer CSRF protection on /refresh, /logout, and /logout-all', async () => {
+    const reg = await request(app).post('/api/v1/auth/register').send({
+      email: 'csrf@example.com',
+      password: 'CsrfPassword!123',
+      fullName: 'CSRF Guard'
+    });
+    const cookie = extractCookiePair(reg);
+    const accessToken = reg.body.data.accessToken as string;
+
+    // Missing Origin and Referer -> 403
+    const missingRefresh = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', cookie);
+    expect(missingRefresh.status).toBe(403);
+    expect(missingRefresh.body.error.code).toBe('CSRF_ORIGIN_MISMATCH');
+
+    const missingLogout = await request(app)
+      .post('/api/v1/auth/logout')
+      .set('Cookie', cookie);
+    expect(missingLogout.status).toBe(403);
+    expect(missingLogout.body.error.code).toBe('CSRF_ORIGIN_MISMATCH');
+
+    const missingLogoutAll = await request(app)
+      .post('/api/v1/auth/logout-all')
+      .set('Authorization', `Bearer ${accessToken}`);
+    expect(missingLogoutAll.status).toBe(403);
+    expect(missingLogoutAll.body.error.code).toBe('CSRF_ORIGIN_MISMATCH');
+
+    // Disallowed Origin -> 403 (even if Referer looks valid)
+    const badOriginRefresh = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Origin', 'https://evil.example')
+      .set('Referer', `${TRUSTED_ORIGIN}/app`)
+      .set('Cookie', cookie);
+    expect(badOriginRefresh.status).toBe(403);
+    expect(badOriginRefresh.body.error.code).toBe('CSRF_ORIGIN_MISMATCH');
+
+    // Disallowed Referer when Origin absent -> 403
+    const badRefererLogout = await request(app)
+      .post('/api/v1/auth/logout')
+      .set('Referer', 'https://evil.example/attack.html')
+      .set('Cookie', cookie);
+    expect(badRefererLogout.status).toBe(403);
+    expect(badRefererLogout.body.error.code).toBe('CSRF_ORIGIN_MISMATCH');
+
+    // Allowed Referer fallback when Origin absent -> 200
+    const refererRefresh = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Referer', `${TRUSTED_ORIGIN}/workspace`)
+      .set('Cookie', cookie);
+    expect(refererRefresh.status).toBe(200);
+    expect(refererRefresh.body.data.refreshToken).toBeUndefined();
+    const rotatedCookie = extractCookiePair(refererRefresh);
+
+    // Allowed Origin -> 200
+    const okLogout = await request(app)
+      .post('/api/v1/auth/logout')
+      .set('Origin', TRUSTED_ORIGIN)
+      .set('Cookie', rotatedCookie);
+    expect(okLogout.status).toBe(200);
+    expect(okLogout.body.data.loggedOut).toBe(true);
+  });
+
+  it('sets Secure cookie attribute when production/COOKIE_SECURE is enabled', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('JWT_SECRET', 'prod_jwt_secret_9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d');
+    vi.stubEnv('REFRESH_TOKEN_SECRET', 'prod_refresh_secret_1f2e3d4c5b6a79887766554433221100');
+    vi.stubEnv('BCRYPT_ROUNDS', '12');
+    vi.resetModules();
+
+    const { createApp: createProdApp } = await import('../../app.js');
+    const prodApp = createProdApp();
+
+    try {
+      const reg = await request(prodApp).post('/api/v1/auth/register').send({
+        email: 'prod-cookie@example.com',
+        password: 'ProdPassword!123',
+        fullName: 'Prod Cookie'
+      });
+
+      expect(reg.status).toBe(201);
+      const setCookie = reg.headers['set-cookie']?.[0] ?? '';
+      expect(setCookie).toContain('HttpOnly');
+      expect(setCookie).toContain('Secure');
+      expect(setCookie).toContain('SameSite=Lax');
+      expect(setCookie).toContain('Path=/api/v1/auth');
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
+  it('rejects a valid JWT when the underlying user no longer exists', async () => {
+    const isolatedApp = createIsolatedAuthApp();
+    const reg = await request(isolatedApp).post('/api/v1/auth/register').send({
       email: 'deleted-user@example.com',
       password: 'DeletedPassword!123',
       fullName: 'Deleted User'
@@ -621,7 +808,7 @@ describe('Auth & Session Security endpoints', () => {
     // Delete the user record while keeping the signed JWT intact.
     stores.users.length = 0;
 
-    const meRes = await request(app)
+    const meRes = await request(isolatedApp)
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${reg.body.data.accessToken}`);
 
@@ -680,17 +867,25 @@ describe('Auth & Session Security endpoints', () => {
 
     // /logout and /refresh share the general limiter (allows 3 total, rejects 4th with 429)
     for (let i = 0; i < 2; i += 1) {
-      const res = await request(limitedApp).post('/api/v1/auth/logout').send({});
-      expect(res.status).toBe(200);
+      const res = await request(limitedApp)
+        .post('/api/v1/auth/logout')
+        .set('Origin', TRUSTED_ORIGIN);
+      expect(res.status).toBe(401);
     }
-    const refreshOk = await request(limitedApp).post('/api/v1/auth/refresh').send({});
+    const refreshOk = await request(limitedApp)
+      .post('/api/v1/auth/refresh')
+      .set('Origin', TRUSTED_ORIGIN);
     expect(refreshOk.status).toBe(401);
 
-    const logoutLimited = await request(limitedApp).post('/api/v1/auth/logout').send({});
+    const logoutLimited = await request(limitedApp)
+      .post('/api/v1/auth/logout')
+      .set('Origin', TRUSTED_ORIGIN);
     expect(logoutLimited.status).toBe(429);
     expect(logoutLimited.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
 
-    const refreshLimited = await request(limitedApp).post('/api/v1/auth/refresh').send({});
+    const refreshLimited = await request(limitedApp)
+      .post('/api/v1/auth/refresh')
+      .set('Origin', TRUSTED_ORIGIN);
     expect(refreshLimited.status).toBe(429);
     expect(refreshLimited.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
   });
