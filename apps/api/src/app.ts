@@ -6,6 +6,7 @@ import morgan from 'morgan';
 import { config } from './config/index.js';
 import { authRouter } from './modules/auth/auth.router.js';
 import { healthRouter, readinessHandler } from './modules/health/health.router.js';
+import { usersRouter } from './modules/users/users.router.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { notFoundHandler } from './middleware/notFound.js';
 
@@ -44,6 +45,7 @@ export function createApp(): Application {
   apiV1Router.use('/health', healthRouter);
   apiV1Router.get('/ready', readinessHandler);
   apiV1Router.use('/auth', authRouter);
+  apiV1Router.use('/users', usersRouter);
 
   // Mount API v1 router
   app.use('/api/v1', apiV1Router);
