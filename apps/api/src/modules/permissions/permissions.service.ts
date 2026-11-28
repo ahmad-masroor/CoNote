@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import type { WorkspaceRole } from '@conote/contracts';
 import { AppError } from '../../middleware/errorHandler.js';
+import { PageModel, type PageLean } from '../pages/pages.model.js';
 import {
   WorkspaceMembershipModel,
   WorkspaceModel,
@@ -47,4 +48,50 @@ export async function assertWorkspaceAccess(
   }
 
   return { workspace, membership };
+}
+
+export interface AssertPageAccessOptions {
+  requireActiveWorkspace?: boolean;
+  deletedPageBehavior?: 'not_found' | 'bad_request' | 'allow';
+}
+
+/**
+ * Shared page authorization check for REST endpoints and Socket.IO room/op handlers.
+ * Verifies valid page ID, page existence, workspace membership/RBAC, and optional
+ * active-workspace / non-deleted-page invariants.
+ */
+export async function assertPageAccess(
+  pageId: string,
+  userId: string,
+  allowedRoles?: readonly WorkspaceRole[],
+  options?: AssertPageAccessOptions
+): Promise<{ page: PageLean; workspace: WorkspaceLean; membership: WorkspaceMembershipLean }> {
+  if (!mongoose.Types.ObjectId.isValid(pageId)) {
+    throw new AppError('Invalid page ID format', 400, 'VALIDATION_ERROR');
+  }
+
+  const page = await PageModel.findById(pageId).lean<PageLean>().exec();
+  if (!page) {
+    throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+  }
+
+  const { workspace, membership } = await assertWorkspaceAccess(
+    String(page.workspaceId),
+    userId,
+    allowedRoles
+  );
+
+  if (options?.requireActiveWorkspace && workspace.isArchived) {
+    throw new AppError('Cannot modify content in an archived workspace', 400, 'WORKSPACE_ARCHIVED');
+  }
+
+  const deletedBehavior = options?.deletedPageBehavior ?? 'not_found';
+  if (page.isDeleted && deletedBehavior !== 'allow') {
+    if (deletedBehavior === 'bad_request') {
+      throw new AppError('Cannot modify a deleted page; restore it first', 400, 'PAGE_DELETED');
+    }
+    throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+  }
+
+  return { page, workspace, membership };
 }

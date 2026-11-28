@@ -71,3 +71,14 @@ export function createUserSearchRateLimiter(options?: RateLimiterOptions): RateL
     }
   );
 }
+
+export function createApiRateLimiter(options?: RateLimiterOptions): RateLimitRequestHandler {
+  return createRateLimiter(
+    {
+      windowMs: config.RATE_LIMIT_WINDOW_MS,
+      max: config.RATE_LIMIT_MAX_REQUESTS,
+      message: 'Too many requests, please try again later'
+    },
+    options
+  );
+}

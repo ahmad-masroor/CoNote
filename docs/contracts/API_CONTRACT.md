@@ -91,10 +91,10 @@
 
 ### 2.5 Block Management
 - `GET /api/v1/pages/:id/blocks`: Fetch all blocks for a page sorted by `orderKey`.
-- `POST /api/v1/pages/:id/blocks`: Create new block (`id`, `type`, `content`, `orderKey`, `properties`).
-- `PATCH /api/v1/blocks/:id`: Update block content or properties (`expectedVersion`, `content`, `properties`).
-- `DELETE /api/v1/blocks/:id`: Delete block (`expectedVersion`).
-- `POST /api/v1/blocks/:id/move`: Update block position (`orderKey`).
+- `POST /api/v1/pages/:id/blocks`: Create new block (`id`, `type`, `content`, `orderKey` or `afterBlockId`/`beforeBlockId`, `properties`); new blocks start at `version: 1`.
+- `PATCH /api/v1/blocks/:id`: Update block content, type, or properties (`expectedVersion`, `type`, `content`, `properties`; returns `409 VERSION_CONFLICT` with `details: { currentVersion, currentBlock }` on mismatch).
+- `DELETE /api/v1/blocks/:id`: Soft-delete block (`expectedVersion` in JSON body or `?expectedVersion=` query).
+- `POST /api/v1/blocks/:id/move`: Update block position (`expectedVersion` plus `orderKey` or `afterBlockId`/`beforeBlockId`; returns `409 VERSION_CONFLICT` on mismatch).
 
 ### 2.6 Discussions & Comments
 - `GET /api/v1/blocks/:id/comments`: Fetch discussion thread for a block.

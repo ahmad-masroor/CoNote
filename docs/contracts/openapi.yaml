@@ -522,7 +522,9 @@ paths:
 
   /api/v1/pages/{id}/blocks:
     get:
-      summary: Retrieve blocks for a page
+      summary: Retrieve ordered active blocks for a page
+      security:
+        - bearerAuth: []
       parameters:
         - name: id
           in: path
@@ -531,7 +533,7 @@ paths:
             type: string
       responses:
         '200':
-          description: List of page blocks
+          description: List of page blocks sorted by orderKey
           content:
             application/json:
               schema:
@@ -544,6 +546,172 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/Block'
+    post:
+      summary: Create a block on a page
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type]
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                type:
+                  type: string
+                content:
+                  type: string
+                properties:
+                  type: object
+                orderKey:
+                  type: string
+                afterBlockId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                beforeBlockId:
+                  type: string
+                  format: uuid
+                  nullable: true
+      responses:
+        '201':
+          description: Block created
+        '400':
+          description: Validation error, archived workspace, or deleted page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Duplicate client-provided block UUID (`BLOCK_ALREADY_EXISTS`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /api/v1/blocks/{id}:
+    patch:
+      summary: Update block type, content, or properties with optimistic locking
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion]
+              properties:
+                expectedVersion:
+                  type: integer
+                type:
+                  type: string
+                content:
+                  type: string
+                properties:
+                  type: object
+      responses:
+        '200':
+          description: Block updated (version incremented)
+        '409':
+          description: Optimistic concurrency version mismatch (`VERSION_CONFLICT`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    delete:
+      summary: Soft-delete a block with optimistic locking
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: expectedVersion
+          in: query
+          required: false
+          schema:
+            type: integer
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expectedVersion:
+                  type: integer
+      responses:
+        '200':
+          description: Block soft-deleted
+        '409':
+          description: Optimistic concurrency version mismatch (`VERSION_CONFLICT`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /api/v1/blocks/{id}/move:
+    post:
+      summary: Move/reorder a block with optimistic locking
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion]
+              properties:
+                expectedVersion:
+                  type: integer
+                orderKey:
+                  type: string
+                afterBlockId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                beforeBlockId:
+                  type: string
+                  format: uuid
+                  nullable: true
+      responses:
+        '200':
+          description: Block reordered (version incremented)
+        '409':
+          description: Optimistic concurrency version mismatch (`VERSION_CONFLICT`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 
 components:
   securitySchemes:
@@ -618,14 +786,25 @@ components:
               type: string
               example: Invalid input data
             details:
-              type: array
-              items:
-                type: object
-                properties:
-                  field:
-                    type: string
-                  message:
-                    type: string
+              oneOf:
+                - type: array
+                  items:
+                    type: object
+                    properties:
+                      field:
+                        type: string
+                      message:
+                        type: string
+                      code:
+                        type: string
+                - type: object
+                  required: [currentVersion, currentBlock]
+                  properties:
+                    currentVersion:
+                      type: integer
+                      minimum: 1
+                    currentBlock:
+                      $ref: '#/components/schemas/Block'
             timestamp:
               type: string
               format: date-time
@@ -654,7 +833,8 @@ components:
           type: string
         version:
           type: integer
-          minimum: 0
+          minimum: 1
+          description: Optimistic concurrency version (new blocks start at 1)
         createdBy:
           type: string
         updatedBy:
