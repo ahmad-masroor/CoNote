@@ -6,6 +6,7 @@ import morgan from 'morgan';
 import { config, parseAllowedOrigins } from './config/index.js';
 import { authRouter } from './modules/auth/auth.router.js';
 import { blocksRouter, pageBlocksRouter } from './modules/blocks/blocks.router.js';
+import { blockCommentsRouter, commentsRouter } from './modules/comments/comments.router.js';
 import { healthRouter, readinessHandler } from './modules/health/health.router.js';
 import { notificationsRouter } from './modules/notifications/notifications.router.js';
 import { pagesRouter, workspacePagesRouter } from './modules/pages/pages.router.js';
@@ -64,7 +65,10 @@ export function createApp(): Application {
   // Mount pageBlocksRouter (per-route auth) before pagesRouter so requireAuth runs once per /pages* request.
   apiV1Router.use('/pages', pageBlocksRouter);
   apiV1Router.use('/pages', pagesRouter);
+  // Mount per-route-auth block subrouters before blocksRouter so requireAuth runs once per /blocks* request.
+  apiV1Router.use('/blocks', blockCommentsRouter);
   apiV1Router.use('/blocks', blocksRouter);
+  apiV1Router.use('/comments', commentsRouter);
   apiV1Router.use('/notifications', notificationsRouter);
 
   // Mount API v1 router

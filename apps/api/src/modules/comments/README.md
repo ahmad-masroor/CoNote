@@ -1,11 +1,6 @@
 # Comments Module (`apps/api/src/modules/comments`)
 
-## Responsibilities
-- Block-level discussion threads and inline comments.
-- Comment creation, editing, deletion, and resolution status.
-- Mentioning collaborators (`@username`) triggering notification events.
-
-## Planned Structure
-- `comments.router.ts`: REST routes (`POST /blocks/:id/comments`, `GET /blocks/:id/comments`, `PATCH /comments/:id`).
-- `comments.service.ts`: Thread persistence, permissions, and mention parsing.
-- `comments.model.ts`: MongoDB schema/interface for `CommentThread` and `CommentMessage`.
+- `comments.model.ts`: `CommentModel` (`comments` collection: `blockId`, `pageId`, `workspaceId`, `authorId`, `content`, `isResolved`, `resolvedBy`).
+- `comments.schema.ts`: Zod validation schemas for block comment creation, editing/resolution, and IDs.
+- `comments.service.ts`: Permission-checked CRUD, `@mention` + block-author notification dispatch, and `server:comment_created` / `server:comment_updated` / `server:comment_deleted` broadcasts.
+- `comments.controller.ts` & `comments.router.ts`: `GET/POST /api/v1/blocks/:id/comments`, `PATCH/DELETE /api/v1/comments/:id`.
