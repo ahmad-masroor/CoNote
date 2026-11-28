@@ -51,7 +51,16 @@ paths:
                   type: string
       responses:
         '201':
-          description: User created successfully
+          description: User created successfully; sets HttpOnly conote_refresh_token cookie
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+                example: conote_refresh_token=...; HttpOnly; Path=/api/v1/auth; SameSite=Lax
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
         '400':
           description: Validation error
           content:
@@ -77,7 +86,16 @@ paths:
                   type: string
       responses:
         '200':
-          description: Authentication successful
+          description: Authentication successful; sets HttpOnly conote_refresh_token cookie
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+                example: conote_refresh_token=...; HttpOnly; Path=/api/v1/auth; SameSite=Lax
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
         '401':
           description: Invalid credentials
           content:
@@ -87,21 +105,40 @@ paths:
 
   /api/v1/auth/refresh:
     post:
-      summary: Rotate refresh token and issue new access token
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                refreshToken:
-                  type: string
+      summary: Rotate HttpOnly refresh cookie and issue new access token
+      description: >
+        Reads the refresh token exclusively from the `conote_refresh_token` HttpOnly cookie
+        (request body tokens are ignored). Requires an `Origin` (or fallback `Referer`) header
+        matching `CLIENT_ORIGIN`.
+      security:
+        - refreshCookie: []
+      parameters:
+        - name: Origin
+          in: header
+          required: false
+          description: Must match `CLIENT_ORIGIN` (falls back to `Referer` origin if `Origin` is omitted)
+          schema:
+            type: string
       responses:
         '200':
-          description: Tokens rotated successfully
+          description: Tokens rotated successfully; rotates HttpOnly conote_refresh_token cookie
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+                example: conote_refresh_token=...; HttpOnly; Path=/api/v1/auth; SameSite=Lax
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
         '401':
-          description: Invalid, expired, or reused refresh token
+          description: Missing, invalid, expired, or reused refresh cookie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: CSRF Origin/Referer check failed (`CSRF_ORIGIN_MISMATCH`)
           content:
             application/json:
               schema:
@@ -109,19 +146,86 @@ paths:
 
   /api/v1/auth/logout:
     post:
-      summary: Revoke current refresh token family and clear cookie
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                refreshToken:
-                  type: string
+      summary: Revoke current session and refresh token family and clear cookie
+      description: >
+        Reads the refresh token exclusively from the `conote_refresh_token` HttpOnly cookie and
+        clears it with matching attributes. Requires an `Origin` (or fallback `Referer`) header
+        matching `CLIENT_ORIGIN`.
+      security:
+        - refreshCookie: []
+      parameters:
+        - name: Origin
+          in: header
+          required: false
+          description: Must match `CLIENT_ORIGIN` (falls back to `Referer` origin if `Origin` is omitted)
+          schema:
+            type: string
       responses:
         '200':
-          description: Logged out successfully
+          description: Logged out successfully and refresh cookie cleared
+        '401':
+          description: Missing refresh cookie (`REFRESH_TOKEN_REQUIRED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: CSRF Origin/Referer check failed (`CSRF_ORIGIN_MISMATCH`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /api/v1/auth/logout-all:
+    post:
+      summary: Revoke all active sessions and refresh tokens for the authenticated user
+      description: Requires an `Origin` (or fallback `Referer`) header matching `CLIENT_ORIGIN`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Origin
+          in: header
+          required: false
+          description: Must match `CLIENT_ORIGIN` (falls back to `Referer` origin if `Origin` is omitted)
+          schema:
+            type: string
+      responses:
+        '200':
+          description: All sessions revoked and refresh cookie cleared
+        '401':
+          description: Unauthorized
+        '403':
+          description: CSRF Origin/Referer check failed (`CSRF_ORIGIN_MISMATCH`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /api/v1/auth/sessions:
+    get:
+      summary: List active sessions for the authenticated user
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Active sessions list
+
+  /api/v1/auth/sessions/{sessionId}:
+    delete:
+      summary: Revoke a specific session belonging to the authenticated user
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Session revoked
+        '404':
+          description: Session not found
 
   /api/v1/auth/me:
     get:
@@ -447,8 +551,28 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: conote_refresh_token
 
   schemas:
+    AuthResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          required: [user, accessToken]
+          properties:
+            user:
+              type: object
+            accessToken:
+              type: string
+              description: Short-lived JWT access token (refreshToken is only sent via HttpOnly cookie)
+
     HealthResponse:
       type: object
       properties:

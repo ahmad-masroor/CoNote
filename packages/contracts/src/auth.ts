@@ -85,8 +85,7 @@ export type UpdateProfileRequest = z.infer<typeof UpdateProfileRequestSchema>;
 
 export const AuthResponseDataSchema = z.object({
   user: UserSchema,
-  accessToken: z.string(),
-  refreshToken: z.string()
+  accessToken: z.string()
 });
 
 export type AuthResponseData = z.infer<typeof AuthResponseDataSchema>;

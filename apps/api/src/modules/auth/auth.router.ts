@@ -1,5 +1,9 @@
 import { Router } from 'express';
-import { createAuthRateLimiter } from '../../middleware/rateLimit.js';
+import { requireTrustedOrigin } from '../../middleware/csrfOrigin.js';
+import {
+  createAuthRateLimiter,
+  createStrictAuthRateLimiter
+} from '../../middleware/rateLimit.js';
 import { requireAuth } from '../../middleware/requireAuth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
@@ -14,41 +18,69 @@ import {
 } from './auth.controller.js';
 import {
   LoginRequestSchema,
-  LogoutRequestSchema,
-  RefreshTokenRequestSchema,
   RegisterRequestSchema,
   SessionIdParamSchema
 } from './auth.schema.js';
 
-export const authRouter = Router();
+export interface AuthRouterRateLimitOptions {
+  strictWindowMs?: number;
+  strictMax?: number;
+  generalWindowMs?: number;
+  generalMax?: number;
+}
 
-const authLimiter = createAuthRateLimiter();
+export function createAuthRouter(options?: AuthRouterRateLimitOptions): Router {
+  const router = Router();
 
-authRouter.post(
-  '/register',
-  authLimiter,
-  validateRequest({ body: RegisterRequestSchema }),
-  registerHandler
-);
-authRouter.post(
-  '/login',
-  authLimiter,
-  validateRequest({ body: LoginRequestSchema }),
-  loginHandler
-);
-authRouter.post(
-  '/refresh',
-  authLimiter,
-  validateRequest({ body: RefreshTokenRequestSchema }),
-  refreshHandler
-);
-authRouter.post('/logout', validateRequest({ body: LogoutRequestSchema }), logoutHandler);
-authRouter.post('/logout-all', requireAuth, logoutAllHandler);
-authRouter.get('/sessions', requireAuth, listSessionsHandler);
-authRouter.delete(
-  '/sessions/:sessionId',
-  requireAuth,
-  validateRequest({ params: SessionIdParamSchema }),
-  revokeSessionHandler
-);
-authRouter.get('/me', requireAuth, meHandler);
+  const registerLimiter = createStrictAuthRateLimiter({
+    windowMs: options?.strictWindowMs,
+    max: options?.strictMax
+  });
+  const loginLimiter = createStrictAuthRateLimiter({
+    windowMs: options?.strictWindowMs,
+    max: options?.strictMax
+  });
+  const generalAuthLimiter = createAuthRateLimiter({
+    windowMs: options?.generalWindowMs,
+    max: options?.generalMax
+  });
+
+  router.post(
+    '/register',
+    registerLimiter,
+    validateRequest({ body: RegisterRequestSchema }),
+    registerHandler
+  );
+  router.post(
+    '/login',
+    loginLimiter,
+    validateRequest({ body: LoginRequestSchema }),
+    loginHandler
+  );
+  router.post(
+    '/refresh',
+    generalAuthLimiter,
+    requireTrustedOrigin,
+    refreshHandler
+  );
+  router.post(
+    '/logout',
+    generalAuthLimiter,
+    requireTrustedOrigin,
+    logoutHandler
+  );
+  router.post('/logout-all', generalAuthLimiter, requireTrustedOrigin, requireAuth, logoutAllHandler);
+  router.get('/sessions', generalAuthLimiter, requireAuth, listSessionsHandler);
+  router.delete(
+    '/sessions/:sessionId',
+    generalAuthLimiter,
+    requireAuth,
+    validateRequest({ params: SessionIdParamSchema }),
+    revokeSessionHandler
+  );
+  router.get('/me', generalAuthLimiter, requireAuth, meHandler);
+
+  return router;
+}
+
+export const authRouter = createAuthRouter();

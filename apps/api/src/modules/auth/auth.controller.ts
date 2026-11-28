@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { LoginRequest, LogoutRequest, RefreshTokenRequest, RegisterRequest } from '@conote/contracts';
+import type { LoginRequest, RegisterRequest } from '@conote/contracts';
 import { config } from '../../config/index.js';
 import { parseDurationToMs, verifyAccessToken } from '../../lib/crypto.js';
 import { AppError } from '../../middleware/errorHandler.js';
@@ -17,31 +17,27 @@ import {
 
 export const REFRESH_TOKEN_COOKIE_NAME = 'conote_refresh_token';
 
-function getRefreshCookieOptions() {
+function getRefreshCookieBaseOptions() {
   return {
     httpOnly: true,
-    secure: config.NODE_ENV === 'production',
-    sameSite: 'lax' as const,
-    path: '/api/v1/auth',
+    secure: config.COOKIE_SECURE,
+    sameSite: config.COOKIE_SAMESITE,
+    path: '/api/v1/auth'
+  };
+}
+
+function getRefreshCookieOptions() {
+  return {
+    ...getRefreshCookieBaseOptions(),
     maxAge: parseDurationToMs(config.REFRESH_TOKEN_EXPIRES_IN)
   };
 }
 
 function clearRefreshCookie(res: Response): void {
-  res.clearCookie(REFRESH_TOKEN_COOKIE_NAME, {
-    httpOnly: true,
-    secure: config.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/api/v1/auth'
-  });
+  res.clearCookie(REFRESH_TOKEN_COOKIE_NAME, getRefreshCookieBaseOptions());
 }
 
 function extractRefreshToken(req: Request): string | undefined {
-  const bodyToken = (req.body as RefreshTokenRequest | LogoutRequest | undefined)?.refreshToken;
-  if (typeof bodyToken === 'string' && bodyToken.length > 0) {
-    return bodyToken;
-  }
-
   const cookieToken = req.cookies?.[REFRESH_TOKEN_COOKIE_NAME];
   if (typeof cookieToken === 'string' && cookieToken.length > 0) {
     return cookieToken;
@@ -80,12 +76,15 @@ function extractOptionalBearerSession(req: Request): { userId?: string; sessionI
 
 export async function registerHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const result = await registerUser(req.body as RegisterRequest, extractSessionContext(req));
-    res.cookie(REFRESH_TOKEN_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions());
+    const { refreshToken, ...authData } = await registerUser(
+      req.body as RegisterRequest,
+      extractSessionContext(req)
+    );
+    res.cookie(REFRESH_TOKEN_COOKIE_NAME, refreshToken, getRefreshCookieOptions());
 
     res.status(201).json({
       success: true,
-      data: result
+      data: authData
     });
   } catch (error) {
     next(error);
@@ -94,12 +93,15 @@ export async function registerHandler(req: Request, res: Response, next: NextFun
 
 export async function loginHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const result = await loginUser(req.body as LoginRequest, extractSessionContext(req));
-    res.cookie(REFRESH_TOKEN_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions());
+    const { refreshToken, ...authData } = await loginUser(
+      req.body as LoginRequest,
+      extractSessionContext(req)
+    );
+    res.cookie(REFRESH_TOKEN_COOKIE_NAME, refreshToken, getRefreshCookieOptions());
 
     res.status(200).json({
       success: true,
-      data: result
+      data: authData
     });
   } catch (error) {
     next(error);
@@ -113,12 +115,15 @@ export async function refreshHandler(req: Request, res: Response, next: NextFunc
       throw new AppError('Refresh token is required', 401, 'REFRESH_TOKEN_REQUIRED');
     }
 
-    const result = await refreshAuthSession(rawRefreshToken, extractSessionContext(req));
-    res.cookie(REFRESH_TOKEN_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions());
+    const { refreshToken, ...authData } = await refreshAuthSession(
+      rawRefreshToken,
+      extractSessionContext(req)
+    );
+    res.cookie(REFRESH_TOKEN_COOKIE_NAME, refreshToken, getRefreshCookieOptions());
 
     res.status(200).json({
       success: true,
-      data: result
+      data: authData
     });
   } catch (error) {
     next(error);
@@ -128,6 +133,10 @@ export async function refreshHandler(req: Request, res: Response, next: NextFunc
 export async function logoutHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const rawRefreshToken = extractRefreshToken(req);
+    if (!rawRefreshToken) {
+      throw new AppError('Refresh token is required', 401, 'REFRESH_TOKEN_REQUIRED');
+    }
+
     const bearerSession = extractOptionalBearerSession(req);
     const result = await logoutSession({
       rawRefreshToken,

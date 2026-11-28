@@ -3,7 +3,7 @@ import helmet from 'helmet';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import morgan from 'morgan';
-import { config } from './config/index.js';
+import { config, parseAllowedOrigins } from './config/index.js';
 import { authRouter } from './modules/auth/auth.router.js';
 import { healthRouter, readinessHandler } from './modules/health/health.router.js';
 import { pagesRouter, workspacePagesRouter } from './modules/pages/pages.router.js';
@@ -15,13 +15,17 @@ import { notFoundHandler } from './middleware/notFound.js';
 export function createApp(): Application {
   const app = express();
 
+  // Reverse proxy trust (off by default to prevent X-Forwarded-For spoofing).
+  app.set('trust proxy', config.TRUST_PROXY);
+
   // Security headers
   app.use(helmet());
 
-  // CORS configuration
+  // CORS configuration (single source of truth from config.CLIENT_ORIGIN, exact origin, credentials enabled)
+  const allowedOrigins = parseAllowedOrigins(config.CLIENT_ORIGIN);
   app.use(
     cors({
-      origin: config.CLIENT_ORIGIN,
+      origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization']

@@ -28,6 +28,10 @@ export interface SessionRequestContext {
   ipAddress?: string | null;
 }
 
+export interface AuthSessionResult extends AuthResponseData {
+  refreshToken: string;
+}
+
 function isDuplicateKeyError(error: unknown): boolean {
   return (
     typeof error === 'object' &&
@@ -62,7 +66,7 @@ async function revokeSessionAndFamily(
 async function issueSessionTokens(
   user: UserLean,
   context?: SessionRequestContext
-): Promise<AuthResponseData> {
+): Promise<AuthSessionResult> {
   const userDto = toPublicUser(user);
   const familyId = randomUUID();
   const refreshToken = generateOpaqueToken();
@@ -127,7 +131,7 @@ async function issueSessionTokens(
 export async function registerUser(
   input: RegisterRequest,
   context?: SessionRequestContext
-): Promise<AuthResponseData> {
+): Promise<AuthSessionResult> {
   const normalizedEmail = input.email.trim().toLowerCase();
   const existing = await UserModel.findOne({ email: normalizedEmail }).lean().exec();
 
@@ -160,7 +164,7 @@ export async function registerUser(
 export async function loginUser(
   input: LoginRequest,
   context?: SessionRequestContext
-): Promise<AuthResponseData> {
+): Promise<AuthSessionResult> {
   const normalizedEmail = input.email.trim().toLowerCase();
   const user = await UserModel.findOne({ email: normalizedEmail })
     .select('+passwordHash')
@@ -182,7 +186,7 @@ export async function loginUser(
 export async function refreshAuthSession(
   rawRefreshToken: string,
   context?: SessionRequestContext
-): Promise<AuthResponseData> {
+): Promise<AuthSessionResult> {
   const tokenHash = hashRefreshToken(rawRefreshToken);
   const existing = await RefreshTokenModel.findOne({ tokenHash }).exec();
 
