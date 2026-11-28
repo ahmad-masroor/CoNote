@@ -153,7 +153,8 @@ export async function inviteWorkspaceMemberHandler(
     const member = await inviteWorkspaceMember(
       req.params.id,
       req.workspaceMembership.role,
-      req.body as InviteWorkspaceMemberRequest
+      req.body as InviteWorkspaceMemberRequest,
+      req.user?.id
     );
     res.status(201).json({
       success: true,

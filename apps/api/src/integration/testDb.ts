@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { RefreshTokenModel } from '../modules/auth/refreshToken.model.js';
 import { SessionModel } from '../modules/auth/session.model.js';
 import { BlockModel } from '../modules/blocks/blocks.model.js';
+import { NotificationModel } from '../modules/notifications/notifications.model.js';
 import { PageModel } from '../modules/pages/pages.model.js';
 import { UserModel } from '../modules/users/users.model.js';
 import {
@@ -69,7 +70,8 @@ export async function connectTestDatabase(): Promise<string> {
     WorkspaceModel.syncIndexes(),
     WorkspaceMembershipModel.syncIndexes(),
     PageModel.syncIndexes(),
-    BlockModel.syncIndexes()
+    BlockModel.syncIndexes(),
+    NotificationModel.syncIndexes()
   ]);
 
   return actualDbName;
@@ -79,6 +81,7 @@ export async function clearTestDatabase(): Promise<void> {
   if (mongoose.connection.readyState !== 1) return;
 
   await Promise.all([
+    NotificationModel.deleteMany({}).exec(),
     BlockModel.deleteMany({}).exec(),
     PageModel.deleteMany({}).exec(),
     WorkspaceMembershipModel.deleteMany({}).exec(),

@@ -7,6 +7,7 @@ import { config, parseAllowedOrigins } from './config/index.js';
 import { authRouter } from './modules/auth/auth.router.js';
 import { blocksRouter, pageBlocksRouter } from './modules/blocks/blocks.router.js';
 import { healthRouter, readinessHandler } from './modules/health/health.router.js';
+import { notificationsRouter } from './modules/notifications/notifications.router.js';
 import { pagesRouter, workspacePagesRouter } from './modules/pages/pages.router.js';
 import { usersRouter } from './modules/users/users.router.js';
 import { workspacesRouter } from './modules/workspaces/workspaces.router.js';
@@ -64,6 +65,7 @@ export function createApp(): Application {
   apiV1Router.use('/pages', pageBlocksRouter);
   apiV1Router.use('/pages', pagesRouter);
   apiV1Router.use('/blocks', blocksRouter);
+  apiV1Router.use('/notifications', notificationsRouter);
 
   // Mount API v1 router
   app.use('/api/v1', apiV1Router);

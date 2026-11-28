@@ -231,8 +231,14 @@ export function createRealtimeGateway(
         ...(event.opType ? { opType: event.opType } : {})
       });
     },
+    emitPageEvent: (pageId, eventName, payload) => {
+      io.to(pageRoom(pageId)).emit(eventName, payload);
+    },
     emitWorkspaceEvent: (workspaceId, eventName, payload) => {
       io.to(workspaceRoom(workspaceId)).emit(eventName, payload);
+    },
+    emitToUser: (userId, eventName, payload) => {
+      io.to(userRoom(userId)).emit(eventName, payload);
     },
     evictWorkspaceUser: async (workspaceId, userId, reason) => {
       const sockets = [...(userSockets.get(userId) ?? [])];
