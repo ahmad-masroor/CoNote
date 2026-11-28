@@ -1,11 +1,6 @@
 # Sharing Module (`apps/api/src/modules/sharing`)
 
-## Responsibilities
-- Public and private share link generation with customizable access (`view-only`, `can-comment`, `can-edit`).
-- Optional share link expiration and password protection.
-- Managing external guest invites to specific pages.
-
-## Planned Structure
-- `sharing.router.ts`: REST routes (`POST /pages/:id/share-links`, `GET /pages/:id/share-links`, `DELETE /share-links/:id`).
-- `sharing.service.ts`: Secure token generation, validation of share links, and guest session handling.
-- `sharing.model.ts`: MongoDB schema/interface for `ShareLinkDocument`.
+- `sharing.model.ts`: `ShareLinkModel` (`shares` collection: `pageId`, `workspaceId`, `token` unique, `permission: 'view' | 'comment' | 'edit'`, `isPublic`, `expiresAt`, `createdBy`).
+- `sharing.schema.ts`: Zod schemas for share creation, token retrieval, and link revocation.
+- `sharing.service.ts`: Token minting (`admin`/`owner`), expiration & public/private enforcement, and revocation.
+- `sharing.controller.ts` & `sharing.router.ts`: `POST/GET /api/v1/pages/:id/share-links`, `GET /api/v1/share-links/:token`, `DELETE /api/v1/share-links/:id`.

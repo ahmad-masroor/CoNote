@@ -5,7 +5,9 @@ import { BlockModel } from '../modules/blocks/blocks.model.js';
 import { CommentModel } from '../modules/comments/comments.model.js';
 import { NotificationModel } from '../modules/notifications/notifications.model.js';
 import { PageModel } from '../modules/pages/pages.model.js';
+import { ShareLinkModel } from '../modules/sharing/sharing.model.js';
 import { UserModel } from '../modules/users/users.model.js';
+import { VersionSnapshotModel } from '../modules/versions/versions.model.js';
 import {
   WorkspaceMembershipModel,
   WorkspaceModel
@@ -73,6 +75,8 @@ export async function connectTestDatabase(): Promise<string> {
     PageModel.syncIndexes(),
     BlockModel.syncIndexes(),
     CommentModel.syncIndexes(),
+    ShareLinkModel.syncIndexes(),
+    VersionSnapshotModel.syncIndexes(),
     NotificationModel.syncIndexes()
   ]);
 
@@ -84,6 +88,8 @@ export async function clearTestDatabase(): Promise<void> {
 
   await Promise.all([
     NotificationModel.deleteMany({}).exec(),
+    VersionSnapshotModel.deleteMany({}).exec(),
+    ShareLinkModel.deleteMany({}).exec(),
     CommentModel.deleteMany({}).exec(),
     BlockModel.deleteMany({}).exec(),
     PageModel.deleteMany({}).exec(),

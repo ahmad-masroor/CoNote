@@ -1,0 +1,64 @@
+import { Router } from 'express';
+import { createApiRateLimiter } from '../../middleware/rateLimit.js';
+import { requireAuth } from '../../middleware/requireAuth.js';
+import { validateRequest } from '../../middleware/validate.js';
+import {
+  createPageVersionHandler,
+  getPageVersionByIdHandler,
+  listPageVersionsHandler,
+  restorePageVersionHandler
+} from './versions.controller.js';
+import {
+  CreateVersionBodySchema,
+  ListVersionsQuerySchema,
+  RestorePageVersionParamsSchema,
+  VersionIdParamSchema,
+  VersionsPageParamSchema
+} from './versions.schema.js';
+
+export function createPageVersionsRouter(): Router {
+  const router = Router();
+  const limiter = createApiRateLimiter();
+
+  router.get(
+    '/:id/versions',
+    requireAuth,
+    limiter,
+    validateRequest({ params: VersionsPageParamSchema, query: ListVersionsQuerySchema }),
+    listPageVersionsHandler
+  );
+
+  router.post(
+    '/:id/versions',
+    requireAuth,
+    limiter,
+    validateRequest({ params: VersionsPageParamSchema, body: CreateVersionBodySchema }),
+    createPageVersionHandler
+  );
+
+  router.post(
+    '/:id/versions/:vId/restore',
+    requireAuth,
+    limiter,
+    validateRequest({ params: RestorePageVersionParamsSchema }),
+    restorePageVersionHandler
+  );
+
+  return router;
+}
+
+export function createVersionsRouter(): Router {
+  const router = Router();
+  router.use(requireAuth, createApiRateLimiter());
+
+  router.get(
+    '/:id',
+    validateRequest({ params: VersionIdParamSchema }),
+    getPageVersionByIdHandler
+  );
+
+  return router;
+}
+
+export const pageVersionsRouter = createPageVersionsRouter();
+export const versionsRouter = createVersionsRouter();
