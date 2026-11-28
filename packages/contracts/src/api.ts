@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BlockSchema } from './blocks.js';
 
 export const PaginationQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -25,10 +26,17 @@ export const ApiErrorDetailSchema = z.object({
   code: z.string().optional()
 });
 
+export const VersionConflictDetailsSchema = z.object({
+  currentVersion: z.number().int().positive(),
+  currentBlock: BlockSchema
+});
+
+export type VersionConflictDetails = z.infer<typeof VersionConflictDetailsSchema>;
+
 export const ApiErrorPayloadSchema = z.object({
   code: z.string(),
   message: z.string(),
-  details: z.array(ApiErrorDetailSchema).optional(),
+  details: z.union([z.array(ApiErrorDetailSchema), VersionConflictDetailsSchema]).optional(),
   timestamp: z.string().datetime(),
   path: z.string().optional()
 });
