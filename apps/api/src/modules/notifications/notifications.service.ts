@@ -1,14 +1,16 @@
-import type { PaginationMeta } from '@conote/contracts';
+import type {
+  ListNotificationsQuery,
+  Notification,
+  NotificationType,
+  PaginationMeta
+} from '@conote/contracts';
 import { AppError } from '../../middleware/errorHandler.js';
 import { getRealtimeBroadcaster } from '../realtime/realtime.broadcaster.js';
 import {
   NotificationModel,
   toNotificationDto,
-  type NotificationDto,
-  type NotificationLean,
-  type NotificationType
+  type NotificationLean
 } from './notifications.model.js';
-import type { ListNotificationsQuery } from './notifications.schema.js';
 
 export interface CreateNotificationInput {
   userId: string;
@@ -32,7 +34,7 @@ function buildPaginationMeta(page: number, limit: number, total: number): Pagina
 
 export async function createNotification(
   input: CreateNotificationInput
-): Promise<NotificationDto | null> {
+): Promise<Notification | null> {
   if (input.userId === input.actorId) {
     return null;
   }
@@ -55,7 +57,7 @@ export async function createNotification(
 export async function listUserNotifications(
   userId: string,
   query: ListNotificationsQuery
-): Promise<{ items: NotificationDto[]; meta: PaginationMeta & { unreadCount: number } }> {
+): Promise<{ items: Notification[]; meta: PaginationMeta & { unreadCount: number } }> {
   const filter: Record<string, unknown> = { userId };
   if (query.unreadOnly) {
     filter.isRead = false;
@@ -85,7 +87,7 @@ export async function listUserNotifications(
 export async function markNotificationRead(
   notificationId: string,
   userId: string
-): Promise<NotificationDto> {
+): Promise<Notification> {
   const updated = await NotificationModel.findOneAndUpdate(
     { _id: notificationId, userId },
     { $set: { isRead: true } },

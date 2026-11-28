@@ -1,4 +1,8 @@
-import type { Block, Page } from '@conote/contracts';
+import type {
+  CreateShareLinkRequest,
+  ShareLink,
+  SharedPageResponse
+} from '@conote/contracts';
 import { generateOpaqueToken } from '../../lib/crypto.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import { BlockModel, toBlockDto, type BlockLean } from '../blocks/blocks.model.js';
@@ -8,28 +12,14 @@ import { assertPageAccess, assertWorkspaceAccess } from '../permissions/permissi
 import {
   ShareLinkModel,
   toShareLinkDto,
-  type ShareLinkDto,
-  type ShareLinkLean,
-  type SharePermission
+  type ShareLinkLean
 } from './sharing.model.js';
-import type { CreateShareLinkBody } from './sharing.schema.js';
-
-export interface SharedPageResponse {
-  share: {
-    id: string;
-    permission: SharePermission;
-    isPublic: boolean;
-    expiresAt: string | null;
-  };
-  page: Page;
-  blocks: Block[];
-}
 
 export async function createShareLink(
   pageId: string,
   userId: string,
-  input: CreateShareLinkBody
-): Promise<ShareLinkDto> {
+  input: CreateShareLinkRequest
+): Promise<ShareLink> {
   const { workspace } = await assertPageAccess(pageId, userId, WORKSPACE_PERMISSIONS.MANAGE_SETTINGS, {
     requireActiveWorkspace: true,
     deletedPageBehavior: 'bad_request'
@@ -49,7 +39,7 @@ export async function createShareLink(
   return toShareLinkDto(created.toObject() as ShareLinkLean);
 }
 
-export async function listPageShareLinks(pageId: string, userId: string): Promise<ShareLinkDto[]> {
+export async function listPageShareLinks(pageId: string, userId: string): Promise<ShareLink[]> {
   const { workspace } = await assertPageAccess(
     pageId,
     userId,

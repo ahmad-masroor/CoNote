@@ -11,8 +11,8 @@ import {
 import {
   BlockCommentsParamSchema,
   CommentIdParamSchema,
-  CreateCommentBodySchema,
-  UpdateCommentBodySchema
+  CreateCommentRequestSchema,
+  UpdateCommentRequestSchema
 } from './comments.schema.js';
 
 export function createBlockCommentsRouter(): Router {
@@ -31,7 +31,7 @@ export function createBlockCommentsRouter(): Router {
     '/:id/comments',
     requireAuth,
     limiter,
-    validateRequest({ params: BlockCommentsParamSchema, body: CreateCommentBodySchema }),
+    validateRequest({ params: BlockCommentsParamSchema, body: CreateCommentRequestSchema }),
     createBlockCommentHandler
   );
 
@@ -44,7 +44,7 @@ export function createCommentsRouter(): Router {
 
   router.patch(
     '/:id',
-    validateRequest({ params: CommentIdParamSchema, body: UpdateCommentBodySchema }),
+    validateRequest({ params: CommentIdParamSchema, body: UpdateCommentRequestSchema }),
     updateCommentHandler
   );
 

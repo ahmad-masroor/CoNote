@@ -3,7 +3,7 @@ import { createApiRateLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth } from '../../middleware/requireAuth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import { searchWorkspaceHandler } from './search.controller.js';
-import { WorkspaceSearchParamSchema, WorkspaceSearchQuerySchema } from './search.schema.js';
+import { WorkspaceSearchParamSchema, WorkspaceSearchRequestSchema } from './search.schema.js';
 
 export function createWorkspaceSearchRouter(): Router {
   const router = Router();
@@ -15,7 +15,7 @@ export function createWorkspaceSearchRouter(): Router {
     limiter,
     validateRequest({
       params: WorkspaceSearchParamSchema,
-      query: WorkspaceSearchQuerySchema
+      query: WorkspaceSearchRequestSchema
     }),
     searchWorkspaceHandler
   );

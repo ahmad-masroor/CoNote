@@ -9,7 +9,7 @@ import {
   revokeShareLinkHandler
 } from './sharing.controller.js';
 import {
-  CreateShareLinkBodySchema,
+  CreateShareLinkRequestSchema,
   ShareLinkIdParamSchema,
   SharePageParamSchema,
   ShareTokenParamSchema
@@ -23,7 +23,7 @@ export function createPageShareLinksRouter(): Router {
     '/:id/share-links',
     requireAuth,
     limiter,
-    validateRequest({ params: SharePageParamSchema, body: CreateShareLinkBodySchema }),
+    validateRequest({ params: SharePageParamSchema, body: CreateShareLinkRequestSchema }),
     createShareLinkHandler
   );
 

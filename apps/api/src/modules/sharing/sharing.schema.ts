@@ -1,4 +1,8 @@
 import { z } from 'zod';
+export {
+  CreateShareLinkRequestSchema,
+  type CreateShareLinkRequest
+} from '@conote/contracts';
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
 
@@ -23,21 +27,3 @@ export const ShareTokenParamSchema = z
       .max(128, 'Invalid share token format')
   })
   .strict();
-
-export const CreateShareLinkBodySchema = z
-  .object({
-    permission: z.enum(['view', 'comment', 'edit']).default('view'),
-    isPublic: z.boolean().default(true),
-    expiresAt: z
-      .string()
-      .datetime({ message: 'expiresAt must be a valid ISO-8601 datetime' })
-      .nullable()
-      .optional()
-      .refine(
-        (value) => !value || new Date(value).getTime() > Date.now(),
-        'expiresAt must be in the future'
-      )
-  })
-  .strict();
-
-export type CreateShareLinkBody = z.infer<typeof CreateShareLinkBodySchema>;

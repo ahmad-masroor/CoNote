@@ -1,20 +1,8 @@
 import mongoose, { Schema, type Document, type Types } from 'mongoose';
-import type { Block } from '@conote/contracts';
+import type { Block, VersionSnapshotDetail, VersionSnapshotSummary } from '@conote/contracts';
 
-export interface VersionSnapshotSummaryDto {
-  id: string;
-  pageId: string;
-  workspaceId: string;
-  versionNumber: number;
-  title: string | null;
-  blockCount: number;
-  createdBy: string;
-  createdAt: string;
-}
-
-export interface VersionSnapshotDetailDto extends VersionSnapshotSummaryDto {
-  blocksData: Block[];
-}
+export type VersionSnapshotSummaryDto = VersionSnapshotSummary;
+export type VersionSnapshotDetailDto = VersionSnapshotDetail;
 
 export interface VersionSnapshotDocument extends Document<Types.ObjectId> {
   _id: Types.ObjectId;
@@ -23,6 +11,7 @@ export interface VersionSnapshotDocument extends Document<Types.ObjectId> {
   versionNumber: number;
   title: string | null;
   blocksData: Block[];
+  isAutomatic: boolean;
   createdBy: Types.ObjectId;
   createdAt: Date;
 }
@@ -55,6 +44,10 @@ const versionSnapshotSchema = new Schema<VersionSnapshotDocument>(
       required: true,
       default: () => []
     },
+    isAutomatic: {
+      type: Boolean,
+      default: false
+    },
     createdBy: {
       type: Schema.Types.ObjectId,
       ref: 'User',
@@ -68,6 +61,7 @@ const versionSnapshotSchema = new Schema<VersionSnapshotDocument>(
 );
 
 versionSnapshotSchema.index({ pageId: 1, versionNumber: -1 }, { unique: true });
+versionSnapshotSchema.index({ pageId: 1, isAutomatic: 1, createdAt: -1 });
 
 export const VersionSnapshotModel =
   (mongoose.models.VersionSnapshot as mongoose.Model<VersionSnapshotDocument> | undefined) ??
@@ -80,6 +74,7 @@ export interface VersionSnapshotLean {
   versionNumber: number;
   title?: string | null;
   blocksData: Block[];
+  isAutomatic?: boolean;
   createdBy: Types.ObjectId | string;
   createdAt: Date | string;
 }
@@ -96,6 +91,7 @@ export function toVersionSummaryDto(doc: VersionSnapshotLean): VersionSnapshotSu
     versionNumber: doc.versionNumber,
     title: doc.title ?? null,
     blockCount: Array.isArray(doc.blocksData) ? doc.blocksData.length : 0,
+    isAutomatic: Boolean(doc.isAutomatic),
     createdBy: String(doc.createdBy),
     createdAt: toIso(doc.createdAt)
   };

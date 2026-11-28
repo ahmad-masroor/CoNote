@@ -9,8 +9,8 @@ import {
   WorkspaceMembershipModel,
   type WorkspaceMembershipLean
 } from '../workspaces/workspaces.model.js';
-import { CommentModel, toCommentDto, type CommentDto, type CommentLean } from './comments.model.js';
-import type { CreateCommentBody, UpdateCommentBody } from './comments.schema.js';
+import { CommentModel, toCommentDto, type CommentLean } from './comments.model.js';
+import type { Comment, CreateCommentRequest, UpdateCommentRequest } from '@conote/contracts';
 
 async function loadAuthorSummaryMap(authorIds: Array<string>): Promise<Map<string, ReturnType<typeof toUserSummary>>> {
   const uniqueIds = [...new Set(authorIds)];
@@ -43,19 +43,21 @@ async function dispatchCommentAndMentionNotifications(options: {
 
   const actor = members.find((m) => String(m._id) === options.actorId);
   const actorLabel = actor?.fullName ?? 'A collaborator';
-  const loweredContent = options.content.toLowerCase();
   const mentionedUserIds = new Set<string>();
+
+  const hasMentionToken = (tag: string): boolean => {
+    const trimmed = tag.trim();
+    if (trimmed.length === 0) return false;
+    const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`(?:^|[\\s(])@${escaped}(?=$|[\\s.,!?;:)])`, 'i');
+    return pattern.test(options.content);
+  };
 
   for (const member of members) {
     const memberId = String(member._id);
     if (memberId === options.actorId) continue;
 
-    const emailTag = `@${member.email.toLowerCase()}`;
-    const nameTag = `@${member.fullName.trim().toLowerCase()}`;
-    if (
-      loweredContent.includes(emailTag) ||
-      (member.fullName.trim().length > 0 && loweredContent.includes(nameTag))
-    ) {
+    if (hasMentionToken(member.email) || hasMentionToken(member.fullName)) {
       mentionedUserIds.add(memberId);
       await createNotification({
         userId: memberId,
@@ -83,7 +85,7 @@ async function dispatchCommentAndMentionNotifications(options: {
   }
 }
 
-export async function listBlockComments(blockId: string, userId: string): Promise<CommentDto[]> {
+export async function listBlockComments(blockId: string, userId: string): Promise<Comment[]> {
   const block = await BlockModel.findById(blockId).lean<BlockLean>().exec();
   if (!block || block.isDeleted) {
     throw new AppError('Block not found', 404, 'BLOCK_NOT_FOUND');
@@ -106,8 +108,8 @@ export async function listBlockComments(blockId: string, userId: string): Promis
 export async function createBlockComment(
   blockId: string,
   userId: string,
-  input: CreateCommentBody
-): Promise<CommentDto> {
+  input: CreateCommentRequest
+): Promise<Comment> {
   const block = await BlockModel.findById(blockId).lean<BlockLean>().exec();
   if (!block || block.isDeleted) {
     throw new AppError('Block not found', 404, 'BLOCK_NOT_FOUND');
@@ -157,8 +159,8 @@ export async function createBlockComment(
 export async function updateComment(
   commentId: string,
   userId: string,
-  input: UpdateCommentBody
-): Promise<CommentDto> {
+  input: UpdateCommentRequest
+): Promise<Comment> {
   const existing = await CommentModel.findById(commentId).lean<CommentLean>().exec();
   if (!existing) {
     throw new AppError('Comment not found', 404, 'COMMENT_NOT_FOUND');

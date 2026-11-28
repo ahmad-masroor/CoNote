@@ -9,7 +9,7 @@ import {
   restorePageVersionHandler
 } from './versions.controller.js';
 import {
-  CreateVersionBodySchema,
+  CreateVersionRequestSchema,
   ListVersionsQuerySchema,
   RestorePageVersionParamsSchema,
   VersionIdParamSchema,
@@ -32,7 +32,7 @@ export function createPageVersionsRouter(): Router {
     '/:id/versions',
     requireAuth,
     limiter,
-    validateRequest({ params: VersionsPageParamSchema, body: CreateVersionBodySchema }),
+    validateRequest({ params: VersionsPageParamSchema, body: CreateVersionRequestSchema }),
     createPageVersionHandler
   );
 

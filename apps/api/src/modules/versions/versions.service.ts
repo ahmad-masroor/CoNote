@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type { Block, PaginationMeta, PaginationQuery } from '@conote/contracts';
+import type {
+  Block,
+  CreateVersionRequest,
+  PaginationMeta,
+  PaginationQuery,
+  VersionSnapshotDetail,
+  VersionSnapshotSummary
+} from '@conote/contracts';
 import { AppError } from '../../middleware/errorHandler.js';
 import { BlockModel, toBlockDto, type BlockLean } from '../blocks/blocks.model.js';
 import { WORKSPACE_PERMISSIONS } from '../permissions/permissions.constants.js';
@@ -9,11 +16,10 @@ import {
   toVersionDetailDto,
   toVersionSummaryDto,
   VersionSnapshotModel,
-  type VersionSnapshotDetailDto,
-  type VersionSnapshotLean,
-  type VersionSnapshotSummaryDto
+  type VersionSnapshotLean
 } from './versions.model.js';
-import type { CreateVersionBody } from './versions.schema.js';
+
+export const AUTO_SNAPSHOT_INTERVAL_MS = 10 * 60 * 1000;
 
 function buildPaginationMeta(page: number, limit: number, total: number): PaginationMeta {
   const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
@@ -39,13 +45,18 @@ export async function listPageVersions(
   pageId: string,
   userId: string,
   query: PaginationQuery
-): Promise<{ items: VersionSnapshotSummaryDto[]; meta: PaginationMeta }> {
-  await assertPageAccess(pageId, userId, WORKSPACE_PERMISSIONS.VIEW_WORKSPACE);
+): Promise<{ items: VersionSnapshotSummary[]; meta: PaginationMeta }> {
+  const { workspace } = await assertPageAccess(
+    pageId,
+    userId,
+    WORKSPACE_PERMISSIONS.VIEW_WORKSPACE
+  );
 
   const skip = (query.page - 1) * query.limit;
+  const filter = { pageId, workspaceId: workspace._id };
   const [total, snapshots] = await Promise.all([
-    VersionSnapshotModel.countDocuments({ pageId }).exec(),
-    VersionSnapshotModel.find({ pageId })
+    VersionSnapshotModel.countDocuments(filter).exec(),
+    VersionSnapshotModel.find(filter)
       .sort({ versionNumber: -1 })
       .skip(skip)
       .limit(query.limit)
@@ -59,24 +70,16 @@ export async function listPageVersions(
   };
 }
 
-export async function createPageVersion(
-  pageId: string,
-  userId: string,
-  input: CreateVersionBody
-): Promise<VersionSnapshotSummaryDto> {
-  const { workspace } = await assertPageAccess(
-    pageId,
-    userId,
-    WORKSPACE_PERMISSIONS.EDIT_CONTENT,
-    {
-      requireActiveWorkspace: true,
-      deletedPageBehavior: 'bad_request'
-    }
-  );
-
+async function capturePageSnapshot(options: {
+  pageId: string;
+  workspaceId: string;
+  userId: string;
+  title: string | null;
+  isAutomatic: boolean;
+}): Promise<VersionSnapshotSummary> {
   const activeBlocks = await BlockModel.find({
-    pageId,
-    workspaceId: workspace._id,
+    pageId: options.pageId,
+    workspaceId: options.workspaceId,
     isDeleted: false
   })
     .sort({ orderKey: 1, _id: 1 })
@@ -86,7 +89,7 @@ export async function createPageVersion(
   const blocksData = activeBlocks.map(toBlockDto);
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const latest = await VersionSnapshotModel.findOne({ pageId })
+    const latest = await VersionSnapshotModel.findOne({ pageId: options.pageId })
       .sort({ versionNumber: -1 })
       .lean<VersionSnapshotLean>()
       .exec();
@@ -94,12 +97,13 @@ export async function createPageVersion(
 
     try {
       const created = await VersionSnapshotModel.create({
-        pageId,
-        workspaceId: workspace._id,
+        pageId: options.pageId,
+        workspaceId: options.workspaceId,
         versionNumber: nextVersionNumber,
-        title: input.title ?? null,
+        title: options.title,
         blocksData,
-        createdBy: userId
+        isAutomatic: options.isAutomatic,
+        createdBy: options.userId
       });
       return toVersionSummaryDto(created.toObject() as VersionSnapshotLean);
     } catch (error) {
@@ -113,10 +117,63 @@ export async function createPageVersion(
   throw new AppError('Failed to allocate unique version snapshot number', 409, 'VERSION_CONFLICT');
 }
 
+export async function createAutoSnapshotIfDue(
+  pageId: string,
+  workspaceId: string,
+  userId: string,
+  now = new Date()
+): Promise<VersionSnapshotSummary | null> {
+  const cutoff = new Date(now.getTime() - AUTO_SNAPSHOT_INTERVAL_MS);
+  const recentAuto = await VersionSnapshotModel.findOne({
+    pageId,
+    isAutomatic: true,
+    createdAt: { $gt: cutoff }
+  })
+    .sort({ createdAt: -1 })
+    .lean<VersionSnapshotLean>()
+    .exec();
+
+  if (recentAuto) {
+    return null;
+  }
+
+  return capturePageSnapshot({
+    pageId,
+    workspaceId,
+    userId,
+    title: null,
+    isAutomatic: true
+  });
+}
+
+export async function createPageVersion(
+  pageId: string,
+  userId: string,
+  input: CreateVersionRequest
+): Promise<VersionSnapshotSummary> {
+  const { workspace } = await assertPageAccess(
+    pageId,
+    userId,
+    WORKSPACE_PERMISSIONS.EDIT_CONTENT,
+    {
+      requireActiveWorkspace: true,
+      deletedPageBehavior: 'bad_request'
+    }
+  );
+
+  return capturePageSnapshot({
+    pageId,
+    workspaceId: String(workspace._id),
+    userId,
+    title: input.title ?? null,
+    isAutomatic: false
+  });
+}
+
 export async function getPageVersionById(
   versionId: string,
   userId: string
-): Promise<VersionSnapshotDetailDto> {
+): Promise<VersionSnapshotDetail> {
   const snapshot = await VersionSnapshotModel.findById(versionId)
     .lean<VersionSnapshotLean>()
     .exec();
@@ -134,7 +191,7 @@ export async function restorePageVersion(
   pageId: string,
   versionId: string,
   userId: string
-): Promise<{ version: VersionSnapshotSummaryDto; blocks: Block[] }> {
+): Promise<{ version: VersionSnapshotSummary; blocks: Block[] }> {
   const { workspace } = await assertPageAccess(
     pageId,
     userId,

@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { CreateCommentBody, UpdateCommentBody } from './comments.schema.js';
+import type { CreateCommentRequest, UpdateCommentRequest } from '@conote/contracts';
 import {
   createBlockComment,
   deleteComment,
@@ -32,7 +32,7 @@ export async function createBlockCommentHandler(
     const comment = await createBlockComment(
       req.params.id,
       req.user!.id,
-      req.body as CreateCommentBody
+      req.body as CreateCommentRequest
     );
     res.status(201).json({
       success: true,
@@ -52,7 +52,7 @@ export async function updateCommentHandler(
     const comment = await updateComment(
       req.params.id,
       req.user!.id,
-      req.body as UpdateCommentBody
+      req.body as UpdateCommentRequest
     );
     res.status(200).json({
       success: true,
