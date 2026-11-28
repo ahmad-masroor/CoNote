@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { createApiRateLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth } from '../../middleware/requireAuth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import { WORKSPACE_PERMISSIONS } from '../permissions/permissions.constants.js';
@@ -27,7 +28,7 @@ import {
 
 export const workspacesRouter = Router();
 
-workspacesRouter.use(requireAuth);
+workspacesRouter.use(requireAuth, createApiRateLimiter());
 
 workspacesRouter.post(
   '/',

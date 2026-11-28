@@ -9,7 +9,7 @@ const levels: Record<LogLevel, number> = {
   error: 40
 };
 
-const SENSITIVE_KEY_PATTERN = /(password|secret|token|authorization|cookie|credential)/i;
+const SENSITIVE_KEY_PATTERN = /(password|secret|token|authorization|cookie|credential|jwt|apikey)/i;
 
 export function resolveLogLevel(level: unknown): LogLevel {
   if (typeof level === 'string') {

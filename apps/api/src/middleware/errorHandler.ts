@@ -59,6 +59,20 @@ export const errorHandler: ErrorRequestHandler = (
     return;
   }
 
+  const maybeBodyErr = err as { type?: unknown; status?: unknown; statusCode?: unknown };
+  if (maybeBodyErr?.type === 'entity.too.large' || maybeBodyErr?.status === 413 || maybeBodyErr?.statusCode === 413) {
+    res.status(413).json({
+      success: false,
+      error: {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'Request payload exceeds maximum allowed size',
+        timestamp,
+        path: req.originalUrl
+      }
+    });
+    return;
+  }
+
   const errorObj = err instanceof Error ? err : new Error(String(err));
   logger.error(`Unhandled error on ${req.method} ${req.originalUrl}: ${errorObj.message}`, {
     stack: errorObj.stack

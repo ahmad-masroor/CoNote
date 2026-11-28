@@ -19,8 +19,12 @@ export function createApp(): Application {
   // Reverse proxy trust (off by default to prevent X-Forwarded-For spoofing).
   app.set('trust proxy', config.TRUST_PROXY);
 
-  // Security headers
-  app.use(helmet());
+  // Security headers per docs/security/SECURITY.md (CSP, X-Frame-Options: DENY, nosniff)
+  app.use(
+    helmet({
+      frameguard: { action: 'deny' }
+    })
+  );
 
   // CORS configuration (single source of truth from config.CLIENT_ORIGIN, exact origin, credentials enabled)
   const allowedOrigins = parseAllowedOrigins(config.CLIENT_ORIGIN);
@@ -34,8 +38,8 @@ export function createApp(): Application {
   );
 
   // Body and cookie parsers
-  app.use(express.json({ limit: '10mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+  app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '1mb' }));
   app.use(cookieParser());
 
   // HTTP request logging (only non-test environments)
