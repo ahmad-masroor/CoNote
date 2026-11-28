@@ -88,7 +88,10 @@ export function signAccessToken(
   });
 }
 
-export function verifyAccessToken(token: string): AccessTokenClaims {
+function verifyRawAccessToken(token: string): {
+  claims: AccessTokenClaims;
+  expiresAtMs: number | null;
+} {
   try {
     const decoded = jwt.verify(token, config.JWT_SECRET, {
       algorithms: ['HS256']
@@ -108,9 +111,12 @@ export function verifyAccessToken(token: string): AccessTokenClaims {
     }
 
     return {
-      userId: decoded.sub,
-      email: decoded.email,
-      ...(typeof decoded.sid === 'string' ? { sessionId: decoded.sid } : {})
+      claims: {
+        userId: decoded.sub,
+        email: decoded.email,
+        ...(typeof decoded.sid === 'string' ? { sessionId: decoded.sid } : {})
+      },
+      expiresAtMs: typeof decoded.exp === 'number' ? decoded.exp * 1000 : null
     };
   } catch (error) {
     if (error instanceof AppError) {
@@ -118,6 +124,17 @@ export function verifyAccessToken(token: string): AccessTokenClaims {
     }
     throw new AppError('Invalid or expired access token', 401, 'UNAUTHORIZED');
   }
+}
+
+export function verifyAccessToken(token: string): AccessTokenClaims {
+  return verifyRawAccessToken(token).claims;
+}
+
+export function verifyAccessTokenWithExpiry(token: string): {
+  claims: AccessTokenClaims;
+  expiresAtMs: number | null;
+} {
+  return verifyRawAccessToken(token);
 }
 
 export function parseDurationToMs(duration: string): number {

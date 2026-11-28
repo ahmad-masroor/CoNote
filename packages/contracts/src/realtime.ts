@@ -56,3 +56,20 @@ function stringFallback() {
 }
 
 export type ServerBlockRejected = z.infer<typeof ServerBlockRejectedSchema>;
+
+export const PermissionRevokedReasonSchema = z.enum([
+  'ROLE_REVOKED',
+  'REMOVED_FROM_WORKSPACE',
+  'WORKSPACE_ARCHIVED',
+  'PAGE_DELETED'
+]);
+
+export type PermissionRevokedReason = z.infer<typeof PermissionRevokedReasonSchema>;
+
+export const ServerPermissionRevokedSchema = z.object({
+  pageId: z.string().optional(),
+  workspaceId: z.string(),
+  reason: PermissionRevokedReasonSchema
+});
+
+export type ServerPermissionRevoked = z.infer<typeof ServerPermissionRevokedSchema>;
