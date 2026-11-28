@@ -10,6 +10,7 @@ import { blockCommentsRouter, commentsRouter } from './modules/comments/comments
 import { healthRouter, readinessHandler } from './modules/health/health.router.js';
 import { notificationsRouter } from './modules/notifications/notifications.router.js';
 import { pagesRouter, workspacePagesRouter } from './modules/pages/pages.router.js';
+import { workspaceSearchRouter } from './modules/search/search.router.js';
 import { pageShareLinksRouter, shareLinksRouter } from './modules/sharing/sharing.router.js';
 import { usersRouter } from './modules/users/users.router.js';
 import { pageVersionsRouter, versionsRouter } from './modules/versions/versions.router.js';
@@ -61,8 +62,9 @@ export function createApp(): Application {
   apiV1Router.get('/ready', readinessHandler);
   apiV1Router.use('/auth', authRouter);
   apiV1Router.use('/users', usersRouter);
-  // Mount workspacePagesRouter (per-route auth) before workspacesRouter so requireAuth runs once per request.
+  // Mount per-route-auth workspace subrouters before workspacesRouter so requireAuth runs once per request.
   apiV1Router.use('/workspaces', workspacePagesRouter);
+  apiV1Router.use('/workspaces', workspaceSearchRouter);
   apiV1Router.use('/workspaces', workspacesRouter);
   // Mount per-route-auth page subrouters before pagesRouter so requireAuth runs once per /pages* request.
   apiV1Router.use('/pages', pageBlocksRouter);

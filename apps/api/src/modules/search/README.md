@@ -1,10 +1,5 @@
 # Search Module (`apps/api/src/modules/search`)
 
-## Responsibilities
-- Full-text search across workspace page titles and block contents.
-- Filtering results by page, date, tags, and creator.
-- Fast index querying with MongoDB text indexes or compound search stages.
-
-## Planned Structure
-- `search.router.ts`: REST routes (`GET /api/v1/workspaces/:id/search`).
-- `search.service.ts`: Query sanitization, text scoring, highlighting match snippets, and authorization enforcement.
+- `search.schema.ts`: Zod schemas for `GET /api/v1/workspaces/:id/search` (`q`, `type`, `page`, `limit`).
+- `search.service.ts`: Tenant-isolated, regex-escaped search over non-deleted page titles and active blocks with contextual snippets.
+- `search.controller.ts` & `search.router.ts`: Rate-limited search endpoint enforcing `VIEW_WORKSPACE` permissions.
