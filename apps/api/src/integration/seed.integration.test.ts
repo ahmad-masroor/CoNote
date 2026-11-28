@@ -1,5 +1,6 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../config/index.js';
+import { hashPassword, pickPresenceColor, verifyPassword } from '../lib/crypto.js';
 import { PageModel } from '../modules/pages/pages.model.js';
 import { UserModel } from '../modules/users/users.model.js';
 import {
@@ -61,5 +62,90 @@ describe('Dev Seed Script Integration', () => {
     expect(await WorkspaceModel.countDocuments({}).exec()).toBe(1);
     expect(await WorkspaceMembershipModel.countDocuments({}).exec()).toBe(4);
     expect(await PageModel.countDocuments({}).exec()).toBe(4);
+  });
+
+  it('resets mismatched seed user password without rehashing valid seed users or touching non-seed users', async () => {
+    const staleOwnerHash = await hashPassword('OldDifferentPass!999');
+    const customUserHash = await hashPassword('CustomNonSeed!456');
+
+    await UserModel.create({
+      email: 'owner@conote.dev',
+      passwordHash: staleOwnerHash,
+      fullName: 'CoNote Owner',
+      avatarUrl: null,
+      color: pickPresenceColor('owner@conote.dev')
+    });
+
+    await UserModel.create({
+      email: 'custom.nonseed@example.com',
+      passwordHash: customUserHash,
+      fullName: 'Custom User',
+      avatarUrl: null,
+      color: pickPresenceColor('custom.nonseed@example.com')
+    });
+
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const first = await runSeed();
+      expect(first.usersCreated).toBe(3);
+
+      const firstOutput = logSpy.mock.calls.flat().join('\n');
+      expect(firstOutput).toContain('Users created: 3 / passwords reset: 1 / unchanged: 0');
+
+      await connectTestDatabase();
+      const seedEmails = [
+        'owner@conote.dev',
+        'admin@conote.dev',
+        'member@conote.dev',
+        'guest@conote.dev'
+      ];
+      const hashesAfterFirst = new Map<string, string>();
+
+      for (const email of seedEmails) {
+        const user = await UserModel.findOne({ email })
+          .select('+passwordHash')
+          .lean<{ passwordHash: string }>()
+          .exec();
+        expect(user).not.toBeNull();
+        expect(await verifyPassword('ConoteDev!123', user!.passwordHash)).toBe(true);
+        hashesAfterFirst.set(email, user!.passwordHash);
+      }
+
+      expect(await verifyPassword('OldDifferentPass!999', hashesAfterFirst.get('owner@conote.dev')!)).toBe(
+        false
+      );
+
+      const nonSeedAfterFirst = await UserModel.findOne({ email: 'custom.nonseed@example.com' })
+        .select('+passwordHash')
+        .lean<{ passwordHash: string }>()
+        .exec();
+      expect(nonSeedAfterFirst?.passwordHash).toBe(customUserHash);
+      expect(await verifyPassword('CustomNonSeed!456', nonSeedAfterFirst!.passwordHash)).toBe(true);
+
+      logSpy.mockClear();
+      const second = await runSeed();
+      expect(second.usersCreated).toBe(0);
+
+      const secondOutput = logSpy.mock.calls.flat().join('\n');
+      expect(secondOutput).toContain('Users created: 0 / passwords reset: 0 / unchanged: 4');
+
+      await connectTestDatabase();
+      for (const email of seedEmails) {
+        const user = await UserModel.findOne({ email })
+          .select('+passwordHash')
+          .lean<{ passwordHash: string }>()
+          .exec();
+        // Verify no needless rehashing occurred on second run.
+        expect(user!.passwordHash).toBe(hashesAfterFirst.get(email));
+      }
+
+      const nonSeedAfterSecond = await UserModel.findOne({ email: 'custom.nonseed@example.com' })
+        .select('+passwordHash')
+        .lean<{ passwordHash: string }>()
+        .exec();
+      expect(nonSeedAfterSecond?.passwordHash).toBe(customUserHash);
+    } finally {
+      logSpy.mockRestore();
+    }
   });
 });

@@ -4,7 +4,7 @@ import type { Types } from 'mongoose';
 import type { WorkspaceRole } from '@conote/contracts';
 import { config } from '../config/index.js';
 import { connectDatabase, disconnectDatabase } from '../db/connection.js';
-import { hashPassword, pickPresenceColor } from '../lib/crypto.js';
+import { hashPassword, pickPresenceColor, verifyPassword } from '../lib/crypto.js';
 import { PageModel, type PageLean } from '../modules/pages/pages.model.js';
 import { UserModel, type UserLean } from '../modules/users/users.model.js';
 import {
@@ -77,6 +77,8 @@ export async function runSeed(): Promise<{
   await connectDatabase();
 
   let usersCreated = 0;
+  let passwordsReset = 0;
+  let usersUnchanged = 0;
   let workspaceCreated = false;
   let membershipsCreated = 0;
   let pagesCreated = 0;
@@ -85,7 +87,10 @@ export async function runSeed(): Promise<{
     const userIdsByEmail = new Map<string, Types.ObjectId | string>();
 
     for (const spec of SEED_USERS) {
-      let user = await UserModel.findOne({ email: spec.email }).lean<UserLean>().exec();
+      let user = await UserModel.findOne({ email: spec.email })
+        .select('+passwordHash')
+        .lean<UserLean & { passwordHash?: string }>()
+        .exec();
       if (!user) {
         const passwordHash = await hashPassword(DEV_SEED_PASSWORD);
         const created = await UserModel.create({
@@ -95,8 +100,21 @@ export async function runSeed(): Promise<{
           avatarUrl: null,
           color: pickPresenceColor(spec.email)
         });
-        user = created.toObject() as UserLean;
+        user = created.toObject() as UserLean & { passwordHash?: string };
         usersCreated += 1;
+      } else {
+        const storedHash = typeof user.passwordHash === 'string' ? user.passwordHash : '';
+        const matchesSeedPassword = await verifyPassword(DEV_SEED_PASSWORD, storedHash);
+        if (!matchesSeedPassword) {
+          const freshHash = await hashPassword(DEV_SEED_PASSWORD);
+          await UserModel.updateOne(
+            { _id: user._id },
+            { $set: { passwordHash: freshHash } }
+          ).exec();
+          passwordsReset += 1;
+        } else {
+          usersUnchanged += 1;
+        }
       }
       userIdsByEmail.set(spec.email, user._id);
     }
@@ -177,7 +195,10 @@ export async function runSeed(): Promise<{
 
     console.log('\nCoNote dev seed complete:');
     console.log(
-      `  Users created: ${usersCreated}, Workspace created: ${workspaceCreated}, Memberships created: ${membershipsCreated}, Pages created: ${pagesCreated}`
+      `  Users created: ${usersCreated} / passwords reset: ${passwordsReset} / unchanged: ${usersUnchanged}`
+    );
+    console.log(
+      `  Workspace created: ${workspaceCreated}, Memberships created: ${membershipsCreated}, Pages created: ${pagesCreated}`
     );
     console.log('  Workspace: CoNote Demo Workspace (slug: conote-demo)');
     console.log('  Dev Credentials:');
