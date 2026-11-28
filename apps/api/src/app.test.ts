@@ -1,0 +1,82 @@
+import { beforeEach, describe, it, expect, vi } from 'vitest';
+import request from 'supertest';
+import { createApp } from './app.js';
+
+const databaseState = vi.hoisted(() => ({
+  status: 'disconnected' as 'disconnected' | 'connecting' | 'connected' | 'disconnecting',
+  isConnected: false,
+  readyState: 0
+}));
+
+vi.mock('./db/connection.js', () => ({
+  getDatabaseStatus: () => databaseState
+}));
+
+describe('API Foundation & Health Endpoints', () => {
+  const app = createApp();
+
+  beforeEach(() => {
+    databaseState.status = 'disconnected';
+    databaseState.isConnected = false;
+    databaseState.readyState = 0;
+  });
+
+  it('GET /health returns 200 with status ok and service metadata', async () => {
+    const res = await request(app).get('/health');
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.status).toBe('ok');
+    expect(res.body.data.service).toBe('conote-api');
+    expect(res.body.data.version).toBe('0.1.0');
+    expect(res.body.data.timestamp).toBeDefined();
+    expect(typeof res.body.data.uptimeSeconds).toBe('number');
+  });
+
+  it('GET /api/v1/health returns 200 with matching schema', async () => {
+    const res = await request(app).get('/api/v1/health');
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.status).toBe('ok');
+  });
+
+  it('liveness stays healthy while MongoDB is disconnected', async () => {
+    const res = await request(app).get('/health/live');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.status).toBe('ok');
+  });
+
+  it('readiness returns 503 while MongoDB is disconnected', async () => {
+    const res = await request(app).get('/ready');
+
+    expect(res.status).toBe(503);
+    expect(res.body).toMatchObject({
+      success: false,
+      data: { status: 'not_ready', checks: { database: 'disconnected' } }
+    });
+  });
+
+  it('readiness returns 200 when MongoDB is connected', async () => {
+    databaseState.status = 'connected';
+    databaseState.isConnected = true;
+    databaseState.readyState = 1;
+
+    const res = await request(app).get('/api/v1/health/ready');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      success: true,
+      data: { status: 'ready', checks: { database: 'connected' } }
+    });
+  });
+
+  it('returns standard 404 error shape for unknown routes', async () => {
+    const res = await request(app).get('/api/v1/unknown-endpoint');
+    expect(res.status).toBe(404);
+    expect(res.body.success).toBe(false);
+    expect(res.body.error).toBeDefined();
+    expect(res.body.error.code).toBe('ROUTE_NOT_FOUND');
+    expect(res.body.error.timestamp).toBeDefined();
+    expect(res.body.error.path).toBe('/api/v1/unknown-endpoint');
+  });
+});

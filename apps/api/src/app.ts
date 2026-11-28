@@ -1,0 +1,56 @@
+import express, { type Application } from 'express';
+import helmet from 'helmet';
+import cors from 'cors';
+import morgan from 'morgan';
+import { config } from './config/index.js';
+import { healthRouter, readinessHandler } from './modules/health/health.router.js';
+import { errorHandler } from './middleware/errorHandler.js';
+import { notFoundHandler } from './middleware/notFound.js';
+
+export function createApp(): Application {
+  const app = express();
+
+  // Security headers
+  app.use(helmet());
+
+  // CORS configuration
+  app.use(
+    cors({
+      origin: config.CLIENT_ORIGIN,
+      credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization']
+    })
+  );
+
+  // Body parsers
+  app.use(express.json({ limit: '10mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+  // HTTP request logging (only non-test environments)
+  if (config.NODE_ENV !== 'test') {
+    app.use(morgan(config.NODE_ENV === 'production' ? 'combined' : 'dev'));
+  }
+
+  // Root health check endpoint
+  app.use('/health', healthRouter);
+  app.get('/ready', readinessHandler);
+
+  // API v1 prefix
+  const apiV1Router = express.Router();
+  apiV1Router.use('/health', healthRouter);
+  apiV1Router.get('/ready', readinessHandler);
+
+  // Mount API v1 router
+  app.use('/api/v1', apiV1Router);
+
+  // 404 Route Handler
+  app.use(notFoundHandler);
+
+  // Centralized Error Handling Middleware
+  app.use(errorHandler);
+
+  return app;
+}
+
+export const app = createApp();
