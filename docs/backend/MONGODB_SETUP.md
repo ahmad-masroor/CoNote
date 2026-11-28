@@ -82,3 +82,29 @@ Readiness returns HTTP `200` with `status: ready` when MongoDB is connected, and
 - **`mongosh` not found**: The shell is optional for CoNote. The Windows service can be checked with `Get-Service`, and the API readiness endpoint verifies its own database connection.
 
 The API uses `MONGO_URI` in development and tests, so tests that connect to a real server can point it at a separate test database. The Stage 1 unit tests mock Mongoose and do not read, write, or delete developer database data.
+
+## Integration Tests (`npm run test:integration`)
+
+The real-MongoDB integration suite runs against a dedicated test database (`conote_test` by default, or `MONGO_TEST_URI`) and refuses to execute unless the database name is `conote_test` or ends with `_test`:
+
+```powershell
+# Run fast mocked unit tests (no MongoDB required)
+npm test
+
+# Run real-MongoDB integration tests (requires running standalone MongoDB)
+npm run test:integration
+```
+
+Each integration test clears all collections between tests and verifies real Mongoose unique/TTL indexes, standalone-safe ownership transfer compensation, cookie/CSRF auth flows, workspace RBAC, and hierarchical page tree operations.
+
+## Development Seed Script (`npm run seed`)
+
+To populate the local `conote_dev` database with sample users (across `owner`, `admin`, `member`, and `guest` roles), a demo workspace (`conote-demo`), and a starter nested page tree:
+
+```powershell
+npm run seed
+```
+
+- **Idempotent**: Re-running `npm run seed` skips existing users, workspace, memberships, and pages without creating duplicates.
+- **Production Guard**: Refuses to run when `NODE_ENV=production`.
+- **Credentials**: Prints the generated development email/password pairs to stdout upon completion.
