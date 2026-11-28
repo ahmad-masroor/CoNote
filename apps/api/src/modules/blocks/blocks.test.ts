@@ -90,6 +90,14 @@ vi.mock('../../db/connection.js', () => ({
   getDatabaseStatus: () => ({ status: 'connected', isConnected: true, readyState: 1 })
 }));
 
+vi.mock('../versions/versions.service.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../versions/versions.service.js')>();
+  return {
+    ...actual,
+    createAutoSnapshotIfDue: vi.fn(async () => null)
+  };
+});
+
 vi.mock('../users/users.model.js', () => ({
   toUserSummary: (u: StoredUser) => ({
     id: String(u._id),

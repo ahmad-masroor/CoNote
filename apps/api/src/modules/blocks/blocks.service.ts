@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { Block } from '@conote/contracts';
+import { logger } from '../../lib/logger.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import { WORKSPACE_PERMISSIONS } from '../permissions/permissions.constants.js';
 import { assertPageAccess } from '../permissions/permissions.service.js';
 import { getRealtimeBroadcaster } from '../realtime/realtime.broadcaster.js';
+import { createAutoSnapshotIfDue } from '../versions/versions.service.js';
 import { BlockModel, toBlockDto, type BlockLean } from './blocks.model.js';
 
 export interface BlockMutationRealtimeOptions {
@@ -17,6 +19,18 @@ import {
   InvalidOrderKeyError,
   OrderKeyExhaustedError
 } from './fractionalOrder.js';
+
+async function triggerAutoSnapshot(pageId: string, workspaceId: string, userId: string): Promise<void> {
+  try {
+    await createAutoSnapshotIfDue(pageId, workspaceId, userId);
+  } catch (error) {
+    logger.warn('Auto-snapshot failed after block mutation', {
+      pageId,
+      workspaceId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+}
 
 function isDuplicateKeyError(error: unknown): boolean {
   return (
@@ -252,6 +266,7 @@ export async function createBlock(
     });
 
     const block = toBlockDto(created.toObject() as BlockLean);
+    await triggerAutoSnapshot(pageId, String(page.workspaceId), userId);
     if (options?.emitRealtime !== false) {
       getRealtimeBroadcaster().emitBlockApplied({
         pageId,
@@ -338,6 +353,7 @@ export async function updateBlock(
   }
 
   const block = toBlockDto(updated);
+  await triggerAutoSnapshot(pageId, String(existing.workspaceId), userId);
   if (options?.emitRealtime !== false) {
     getRealtimeBroadcaster().emitBlockApplied({
       pageId,
@@ -422,6 +438,7 @@ export async function moveBlock(
   }
 
   const block = toBlockDto(updated);
+  await triggerAutoSnapshot(pageId, String(existing.workspaceId), userId);
   if (options?.emitRealtime !== false) {
     getRealtimeBroadcaster().emitBlockApplied({
       pageId,
@@ -486,6 +503,7 @@ export async function softDeleteBlockWithSnapshot(
   }
 
   const block = toBlockDto(updated);
+  await triggerAutoSnapshot(pageId, String(existing.workspaceId), userId);
   if (options?.emitRealtime !== false) {
     getRealtimeBroadcaster().emitBlockApplied({
       pageId,

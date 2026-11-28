@@ -19,6 +19,8 @@ import {
   type VersionSnapshotLean
 } from './versions.model.js';
 
+export const AUTO_SNAPSHOT_INTERVAL_MS = 10 * 60 * 1000;
+
 function buildPaginationMeta(page: number, limit: number, total: number): PaginationMeta {
   const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
   return {
@@ -44,12 +46,17 @@ export async function listPageVersions(
   userId: string,
   query: PaginationQuery
 ): Promise<{ items: VersionSnapshotSummary[]; meta: PaginationMeta }> {
-  await assertPageAccess(pageId, userId, WORKSPACE_PERMISSIONS.VIEW_WORKSPACE);
+  const { workspace } = await assertPageAccess(
+    pageId,
+    userId,
+    WORKSPACE_PERMISSIONS.VIEW_WORKSPACE
+  );
 
   const skip = (query.page - 1) * query.limit;
+  const filter = { pageId, workspaceId: workspace._id };
   const [total, snapshots] = await Promise.all([
-    VersionSnapshotModel.countDocuments({ pageId }).exec(),
-    VersionSnapshotModel.find({ pageId })
+    VersionSnapshotModel.countDocuments(filter).exec(),
+    VersionSnapshotModel.find(filter)
       .sort({ versionNumber: -1 })
       .skip(skip)
       .limit(query.limit)
@@ -61,6 +68,82 @@ export async function listPageVersions(
     items: snapshots.map(toVersionSummaryDto),
     meta: buildPaginationMeta(query.page, query.limit, total)
   };
+}
+
+async function capturePageSnapshot(options: {
+  pageId: string;
+  workspaceId: string;
+  userId: string;
+  title: string | null;
+  isAutomatic: boolean;
+}): Promise<VersionSnapshotSummary> {
+  const activeBlocks = await BlockModel.find({
+    pageId: options.pageId,
+    workspaceId: options.workspaceId,
+    isDeleted: false
+  })
+    .sort({ orderKey: 1, _id: 1 })
+    .lean<BlockLean[]>()
+    .exec();
+
+  const blocksData = activeBlocks.map(toBlockDto);
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const latest = await VersionSnapshotModel.findOne({ pageId: options.pageId })
+      .sort({ versionNumber: -1 })
+      .lean<VersionSnapshotLean>()
+      .exec();
+    const nextVersionNumber = (latest?.versionNumber ?? 0) + 1;
+
+    try {
+      const created = await VersionSnapshotModel.create({
+        pageId: options.pageId,
+        workspaceId: options.workspaceId,
+        versionNumber: nextVersionNumber,
+        title: options.title,
+        blocksData,
+        isAutomatic: options.isAutomatic,
+        createdBy: options.userId
+      });
+      return toVersionSummaryDto(created.toObject() as VersionSnapshotLean);
+    } catch (error) {
+      if (isDuplicateKeyError(error) && attempt < 2) {
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  throw new AppError('Failed to allocate unique version snapshot number', 409, 'VERSION_CONFLICT');
+}
+
+export async function createAutoSnapshotIfDue(
+  pageId: string,
+  workspaceId: string,
+  userId: string,
+  now = new Date()
+): Promise<VersionSnapshotSummary | null> {
+  const cutoff = new Date(now.getTime() - AUTO_SNAPSHOT_INTERVAL_MS);
+  const recentAuto = await VersionSnapshotModel.findOne({
+    pageId,
+    isAutomatic: true,
+    createdAt: { $gt: cutoff }
+  })
+    .sort({ createdAt: -1 })
+    .lean<VersionSnapshotLean>()
+    .exec();
+
+  if (recentAuto) {
+    return null;
+  }
+
+  return capturePageSnapshot({
+    pageId,
+    workspaceId,
+    userId,
+    title: null,
+    isAutomatic: true
+  });
 }
 
 export async function createPageVersion(
@@ -78,43 +161,13 @@ export async function createPageVersion(
     }
   );
 
-  const activeBlocks = await BlockModel.find({
+  return capturePageSnapshot({
     pageId,
-    workspaceId: workspace._id,
-    isDeleted: false
-  })
-    .sort({ orderKey: 1, _id: 1 })
-    .lean<BlockLean[]>()
-    .exec();
-
-  const blocksData = activeBlocks.map(toBlockDto);
-
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const latest = await VersionSnapshotModel.findOne({ pageId })
-      .sort({ versionNumber: -1 })
-      .lean<VersionSnapshotLean>()
-      .exec();
-    const nextVersionNumber = (latest?.versionNumber ?? 0) + 1;
-
-    try {
-      const created = await VersionSnapshotModel.create({
-        pageId,
-        workspaceId: workspace._id,
-        versionNumber: nextVersionNumber,
-        title: input.title ?? null,
-        blocksData,
-        createdBy: userId
-      });
-      return toVersionSummaryDto(created.toObject() as VersionSnapshotLean);
-    } catch (error) {
-      if (isDuplicateKeyError(error) && attempt < 2) {
-        continue;
-      }
-      throw error;
-    }
-  }
-
-  throw new AppError('Failed to allocate unique version snapshot number', 409, 'VERSION_CONFLICT');
+    workspaceId: String(workspace._id),
+    userId,
+    title: input.title ?? null,
+    isAutomatic: false
+  });
 }
 
 export async function getPageVersionById(

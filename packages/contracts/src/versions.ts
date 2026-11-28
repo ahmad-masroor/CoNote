@@ -11,6 +11,7 @@ export const VersionSnapshotSummarySchema = z.object({
   versionNumber: z.number().int().positive(),
   title: z.string().nullable(),
   blockCount: z.number().int().nonnegative(),
+  isAutomatic: z.boolean(),
   createdBy: z.string(),
   createdAt: z.string()
 });
