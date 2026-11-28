@@ -3,12 +3,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   startSession: vi.fn(),
   withTransaction: vi.fn(),
-  endSession: vi.fn()
+  endSession: vi.fn(),
+  topologyType: undefined as string | undefined
 }));
 
 vi.mock('mongoose', () => ({
   default: {
-    startSession: mocks.startSession
+    startSession: mocks.startSession,
+    connection: {
+      getClient: () =>
+        mocks.topologyType
+          ? { topology: { description: { type: mocks.topologyType } } }
+          : undefined
+    }
   }
 }));
 
@@ -17,6 +24,7 @@ import { withOptionalTransaction } from './transaction.js';
 describe('Optional MongoDB transaction helper', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.topologyType = undefined;
     mocks.endSession.mockResolvedValue(undefined);
     mocks.startSession.mockResolvedValue({
       withTransaction: mocks.withTransaction,
@@ -69,5 +77,36 @@ describe('Optional MongoDB transaction helper', () => {
     ).rejects.toThrow('Refresh token reused');
 
     expect(mocks.endSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back when driver throws retryable-writes unsupported error without code 20', async () => {
+    const retryableErr = new Error(
+      'This MongoDB deployment does not support retryable writes. Please add retryWrites=false to your connection string.'
+    );
+    mocks.withTransaction.mockRejectedValueOnce(retryableErr);
+
+    const sessionsSeen: unknown[] = [];
+    const result = await withOptionalTransaction(async (session) => {
+      sessionsSeen.push(session);
+      return 'retryable-fallback-ok';
+    });
+
+    expect(result).toBe('retryable-fallback-ok');
+    expect(sessionsSeen).toEqual([null]);
+    expect(mocks.endSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips starting a transaction when topology description is Single (standalone)', async () => {
+    mocks.topologyType = 'Single';
+
+    const sessionsSeen: unknown[] = [];
+    const result = await withOptionalTransaction(async (session) => {
+      sessionsSeen.push(session);
+      return 'single-topology-ok';
+    });
+
+    expect(result).toBe('single-topology-ok');
+    expect(sessionsSeen).toEqual([null]);
+    expect(mocks.startSession).not.toHaveBeenCalled();
   });
 });
