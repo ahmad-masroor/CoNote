@@ -9,6 +9,8 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "seed": "tsx src/scripts/seed.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

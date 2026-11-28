@@ -11,10 +11,25 @@ function isStandaloneTransactionUnsupported(error: unknown): boolean {
     return true;
   }
 
+  if (typeof err.message !== 'string') {
+    return false;
+  }
+
   return (
-    typeof err.message === 'string' &&
-    err.message.includes('Transaction numbers are only allowed on a replica set member or mongos')
+    err.message.includes('Transaction numbers are only allowed on a replica set member or mongos') ||
+    err.message.includes('This MongoDB deployment does not support retryable writes')
   );
+}
+
+function isStandaloneTopology(): boolean {
+  const client = (
+    mongoose as unknown as {
+      connection?: {
+        getClient?: () => { topology?: { description?: { type?: string } } };
+      };
+    }
+  ).connection?.getClient?.();
+  return client?.topology?.description?.type === 'Single';
 }
 
 /**
@@ -25,7 +40,7 @@ function isStandaloneTransactionUnsupported(error: unknown): boolean {
 export async function withOptionalTransaction<T>(
   work: (session: ClientSession | null) => Promise<T>
 ): Promise<T> {
-  if (typeof mongoose.startSession !== 'function') {
+  if (typeof mongoose.startSession !== 'function' || isStandaloneTopology()) {
     return work(null);
   }
 
