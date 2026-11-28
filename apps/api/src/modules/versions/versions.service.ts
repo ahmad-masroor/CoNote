@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type { Block, PaginationMeta, PaginationQuery } from '@conote/contracts';
+import type {
+  Block,
+  CreateVersionRequest,
+  PaginationMeta,
+  PaginationQuery,
+  VersionSnapshotDetail,
+  VersionSnapshotSummary
+} from '@conote/contracts';
 import { AppError } from '../../middleware/errorHandler.js';
 import { BlockModel, toBlockDto, type BlockLean } from '../blocks/blocks.model.js';
 import { WORKSPACE_PERMISSIONS } from '../permissions/permissions.constants.js';
@@ -9,11 +16,8 @@ import {
   toVersionDetailDto,
   toVersionSummaryDto,
   VersionSnapshotModel,
-  type VersionSnapshotDetailDto,
-  type VersionSnapshotLean,
-  type VersionSnapshotSummaryDto
+  type VersionSnapshotLean
 } from './versions.model.js';
-import type { CreateVersionBody } from './versions.schema.js';
 
 function buildPaginationMeta(page: number, limit: number, total: number): PaginationMeta {
   const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
@@ -39,7 +43,7 @@ export async function listPageVersions(
   pageId: string,
   userId: string,
   query: PaginationQuery
-): Promise<{ items: VersionSnapshotSummaryDto[]; meta: PaginationMeta }> {
+): Promise<{ items: VersionSnapshotSummary[]; meta: PaginationMeta }> {
   await assertPageAccess(pageId, userId, WORKSPACE_PERMISSIONS.VIEW_WORKSPACE);
 
   const skip = (query.page - 1) * query.limit;
@@ -62,8 +66,8 @@ export async function listPageVersions(
 export async function createPageVersion(
   pageId: string,
   userId: string,
-  input: CreateVersionBody
-): Promise<VersionSnapshotSummaryDto> {
+  input: CreateVersionRequest
+): Promise<VersionSnapshotSummary> {
   const { workspace } = await assertPageAccess(
     pageId,
     userId,
@@ -116,7 +120,7 @@ export async function createPageVersion(
 export async function getPageVersionById(
   versionId: string,
   userId: string
-): Promise<VersionSnapshotDetailDto> {
+): Promise<VersionSnapshotDetail> {
   const snapshot = await VersionSnapshotModel.findById(versionId)
     .lean<VersionSnapshotLean>()
     .exec();
@@ -134,7 +138,7 @@ export async function restorePageVersion(
   pageId: string,
   versionId: string,
   userId: string
-): Promise<{ version: VersionSnapshotSummaryDto; blocks: Block[] }> {
+): Promise<{ version: VersionSnapshotSummary; blocks: Block[] }> {
   const { workspace } = await assertPageAccess(
     pageId,
     userId,

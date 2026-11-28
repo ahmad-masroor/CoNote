@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { Block } from '@conote/contracts';
+import type {
+  AiImportSource,
+  ImportBlocksResult,
+  ImportSourceType
+} from '@conote/contracts';
 import { AppError } from '../../middleware/errorHandler.js';
 import { BlockModel, toBlockDto, type BlockLean } from '../blocks/blocks.model.js';
 import { generateOrderKeyBetween, OrderKeyExhaustedError } from '../blocks/fractionalOrder.js';
@@ -9,23 +13,14 @@ import { getRealtimeBroadcaster } from '../realtime/realtime.broadcaster.js';
 import {
   ImportRecordModel,
   toImportRecordDto,
-  type ImportRecordDto,
-  type ImportRecordLean,
-  type ImportSourceType
+  type ImportRecordLean
 } from './imports.model.js';
-import type { AiImportSource } from './imports.schema.js';
 import { parseAiChatToBlocks } from './parsers/aiChat.parser.js';
 import { parseMarkdownToBlocks, type ParsedBlockDraft } from './parsers/markdown.parser.js';
 import { assertSafeObjectStructure, sanitizeFileName } from './parsers/sanitize.js';
 
 export const MAX_IMPORT_BLOCKS_PER_REQUEST = 500;
 export const MAX_BLOCKS_PER_PAGE = 5000;
-
-export interface ImportBlocksResult {
-  importRecord: ImportRecordDto;
-  blocks: Block[];
-  blocksCreated: number;
-}
 
 async function persistImportedDrafts(options: {
   pageId: string;

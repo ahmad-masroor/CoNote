@@ -1,20 +1,8 @@
 import mongoose, { Schema, type Document, type Types } from 'mongoose';
-import type { Block } from '@conote/contracts';
+import type { Block, VersionSnapshotDetail, VersionSnapshotSummary } from '@conote/contracts';
 
-export interface VersionSnapshotSummaryDto {
-  id: string;
-  pageId: string;
-  workspaceId: string;
-  versionNumber: number;
-  title: string | null;
-  blockCount: number;
-  createdBy: string;
-  createdAt: string;
-}
-
-export interface VersionSnapshotDetailDto extends VersionSnapshotSummaryDto {
-  blocksData: Block[];
-}
+export type VersionSnapshotSummaryDto = VersionSnapshotSummary;
+export type VersionSnapshotDetailDto = VersionSnapshotDetail;
 
 export interface VersionSnapshotDocument extends Document<Types.ObjectId> {
   _id: Types.ObjectId;

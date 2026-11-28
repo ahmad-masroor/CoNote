@@ -1,19 +1,7 @@
 import mongoose, { Schema, type Document, type Types } from 'mongoose';
-import type { UserSummary } from '@conote/contracts';
+import type { Comment, UserSummary } from '@conote/contracts';
 
-export interface CommentDto {
-  id: string;
-  blockId: string;
-  pageId: string;
-  workspaceId: string;
-  authorId: string;
-  author?: UserSummary;
-  content: string;
-  isResolved: boolean;
-  resolvedBy: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
+export type CommentDto = Comment;
 
 export interface CommentDocument extends Document<Types.ObjectId> {
   _id: Types.ObjectId;

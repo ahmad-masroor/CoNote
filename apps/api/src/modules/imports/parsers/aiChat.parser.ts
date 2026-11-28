@@ -1,5 +1,5 @@
 import { AppError } from '../../../middleware/errorHandler.js';
-import type { AiImportSource } from '../imports.schema.js';
+import type { AiImportSource } from '@conote/contracts';
 import { parseMarkdownToBlocks, type ParsedBlockDraft } from './markdown.parser.js';
 import { sanitizeImportedText } from './sanitize.js';
 

@@ -1,6 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { PaginationQuery } from '@conote/contracts';
-import type { CreateVersionBody } from './versions.schema.js';
+import type { CreateVersionRequest, PaginationQuery } from '@conote/contracts';
 import {
   createPageVersion,
   getPageVersionById,
@@ -35,7 +34,7 @@ export async function createPageVersionHandler(
     const version = await createPageVersion(
       req.params.id,
       req.user!.id,
-      req.body as CreateVersionBody
+      req.body as CreateVersionRequest
     );
     res.status(201).json({
       success: true,

@@ -1,19 +1,7 @@
 import mongoose, { Schema, type Document, type Types } from 'mongoose';
+import type { Notification, NotificationType } from '@conote/contracts';
 
-export type NotificationType = 'mention' | 'comment' | 'invite' | 'permission_change';
-
-export interface NotificationDto {
-  id: string;
-  userId: string;
-  type: NotificationType;
-  actorId: string;
-  pageId: string | null;
-  workspaceId: string | null;
-  message: string;
-  isRead: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
+export type NotificationDto = Notification;
 
 export interface NotificationDocument extends Document<Types.ObjectId> {
   _id: Types.ObjectId;

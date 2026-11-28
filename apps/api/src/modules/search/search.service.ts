@@ -1,20 +1,8 @@
-import type { BlockType, PaginationMeta } from '@conote/contracts';
+import type { PaginationMeta, SearchResultItem, WorkspaceSearchRequest } from '@conote/contracts';
 import { BlockModel, type BlockLean } from '../blocks/blocks.model.js';
 import { PageModel, type PageLean } from '../pages/pages.model.js';
 import { WORKSPACE_PERMISSIONS } from '../permissions/permissions.constants.js';
 import { assertWorkspaceAccess } from '../permissions/permissions.service.js';
-import type { WorkspaceSearchQuery } from './search.schema.js';
-
-export interface SearchResultItem {
-  kind: 'page' | 'block';
-  workspaceId: string;
-  pageId: string;
-  pageTitle: string;
-  blockId?: string;
-  blockType?: BlockType;
-  snippet: string;
-  updatedAt: string;
-}
 
 function escapeRegExp(input: string): string {
   return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -50,7 +38,7 @@ function buildPaginationMeta(page: number, limit: number, total: number): Pagina
 export async function searchWorkspace(
   workspaceId: string,
   userId: string,
-  query: WorkspaceSearchQuery
+  query: WorkspaceSearchRequest
 ): Promise<{ query: string; items: SearchResultItem[]; meta: PaginationMeta }> {
   await assertWorkspaceAccess(workspaceId, userId, WORKSPACE_PERMISSIONS.VIEW_WORKSPACE);
 

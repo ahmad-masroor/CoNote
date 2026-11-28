@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
+import type { CreateShareLinkRequest } from '@conote/contracts';
 import { authenticateAccessToken } from '../../middleware/requireAuth.js';
-import type { CreateShareLinkBody } from './sharing.schema.js';
 import {
   createShareLink,
   getSharedPageByToken,
@@ -17,7 +17,7 @@ export async function createShareLinkHandler(
     const shareLink = await createShareLink(
       req.params.id,
       req.user!.id,
-      req.body as CreateShareLinkBody
+      req.body as CreateShareLinkRequest
     );
     res.status(201).json({
       success: true,

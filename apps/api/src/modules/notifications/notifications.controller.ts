@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { ListNotificationsQuery } from './notifications.schema.js';
+import type { ListNotificationsQuery } from '@conote/contracts';
 import {
   listUserNotifications,
   markAllNotificationsRead,

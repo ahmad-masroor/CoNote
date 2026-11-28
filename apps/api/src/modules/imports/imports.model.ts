@@ -1,17 +1,7 @@
 import mongoose, { Schema, type Document, type Types } from 'mongoose';
+import type { ImportRecord, ImportSourceType } from '@conote/contracts';
 
-export type ImportSourceType = 'chatgpt' | 'claude' | 'gemini' | 'markdown';
-
-export interface ImportRecordDto {
-  id: string;
-  pageId: string;
-  workspaceId: string;
-  sourceType: ImportSourceType;
-  originalFileName: string;
-  blocksCreated: number;
-  importedBy: string;
-  createdAt: string;
-}
+export type ImportRecordDto = ImportRecord;
 
 export interface ImportRecordDocument extends Document<Types.ObjectId> {
   _id: Types.ObjectId;

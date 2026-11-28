@@ -9,8 +9,8 @@ import {
   WorkspaceMembershipModel,
   type WorkspaceMembershipLean
 } from '../workspaces/workspaces.model.js';
-import { CommentModel, toCommentDto, type CommentDto, type CommentLean } from './comments.model.js';
-import type { CreateCommentBody, UpdateCommentBody } from './comments.schema.js';
+import { CommentModel, toCommentDto, type CommentLean } from './comments.model.js';
+import type { Comment, CreateCommentRequest, UpdateCommentRequest } from '@conote/contracts';
 
 async function loadAuthorSummaryMap(authorIds: Array<string>): Promise<Map<string, ReturnType<typeof toUserSummary>>> {
   const uniqueIds = [...new Set(authorIds)];
@@ -83,7 +83,7 @@ async function dispatchCommentAndMentionNotifications(options: {
   }
 }
 
-export async function listBlockComments(blockId: string, userId: string): Promise<CommentDto[]> {
+export async function listBlockComments(blockId: string, userId: string): Promise<Comment[]> {
   const block = await BlockModel.findById(blockId).lean<BlockLean>().exec();
   if (!block || block.isDeleted) {
     throw new AppError('Block not found', 404, 'BLOCK_NOT_FOUND');
@@ -106,8 +106,8 @@ export async function listBlockComments(blockId: string, userId: string): Promis
 export async function createBlockComment(
   blockId: string,
   userId: string,
-  input: CreateCommentBody
-): Promise<CommentDto> {
+  input: CreateCommentRequest
+): Promise<Comment> {
   const block = await BlockModel.findById(blockId).lean<BlockLean>().exec();
   if (!block || block.isDeleted) {
     throw new AppError('Block not found', 404, 'BLOCK_NOT_FOUND');
@@ -157,8 +157,8 @@ export async function createBlockComment(
 export async function updateComment(
   commentId: string,
   userId: string,
-  input: UpdateCommentBody
-): Promise<CommentDto> {
+  input: UpdateCommentRequest
+): Promise<Comment> {
   const existing = await CommentModel.findById(commentId).lean<CommentLean>().exec();
   if (!existing) {
     throw new AppError('Comment not found', 404, 'COMMENT_NOT_FOUND');

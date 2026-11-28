@@ -3,9 +3,9 @@ import { config } from '../../config/index.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import {
   AiImportSourceSchema,
-  ImportAiChatWrapperSchema,
-  ImportMarkdownJsonBodySchema
-} from './imports.schema.js';
+  ImportAiChatWrapperRequestSchema,
+  ImportMarkdownJsonRequestSchema
+} from '@conote/contracts';
 import { importAiChatIntoPage, importMarkdownIntoPage } from './imports.service.js';
 import { safeJsonParse } from './parsers/sanitize.js';
 
@@ -92,7 +92,7 @@ export async function importMarkdownHandler(
       }
       markdown = req.body;
     } else {
-      const parsed = ImportMarkdownJsonBodySchema.parse(req.body);
+      const parsed = ImportMarkdownJsonRequestSchema.parse(req.body);
       markdown = parsed.content ?? parsed.markdown ?? '';
       fileName = parsed.fileName;
       if (Buffer.byteLength(markdown, 'utf8') > config.MAX_IMPORT_FILE_SIZE_BYTES) {
@@ -139,7 +139,7 @@ export async function importAiChatHandler(
       }
       payload = safeJsonParse(req.body);
     } else if (typeof req.body === 'object' && req.body !== null && 'data' in req.body) {
-      const wrapped = ImportAiChatWrapperSchema.parse(req.body);
+      const wrapped = ImportAiChatWrapperRequestSchema.parse(req.body);
       payload = wrapped.data;
       sourceTypeRaw = wrapped.sourceType;
       fileName = wrapped.fileName;

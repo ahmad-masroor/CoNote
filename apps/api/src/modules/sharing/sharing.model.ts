@@ -1,19 +1,7 @@
 import mongoose, { Schema, type Document, type Types } from 'mongoose';
+import type { ShareLink, SharePermission } from '@conote/contracts';
 
-export type SharePermission = 'view' | 'comment' | 'edit';
-
-export interface ShareLinkDto {
-  id: string;
-  pageId: string;
-  workspaceId: string;
-  token: string;
-  permission: SharePermission;
-  isPublic: boolean;
-  expiresAt: string | null;
-  createdBy: string;
-  createdAt: string;
-  updatedAt: string;
-}
+export type ShareLinkDto = ShareLink;
 
 export interface ShareLinkDocument extends Document<Types.ObjectId> {
   _id: Types.ObjectId;
