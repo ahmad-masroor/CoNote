@@ -7,7 +7,7 @@ import {
   ImportMarkdownJsonRequestSchema
 } from '@conote/contracts';
 import { importAiChatIntoPage, importMarkdownIntoPage } from './imports.service.js';
-import { safeJsonParse } from './parsers/sanitize.js';
+import { assertSafeObjectStructure, safeJsonParse } from './parsers/sanitize.js';
 
 interface ExtractedMultipartFile {
   content: string;
@@ -138,11 +138,14 @@ export async function importAiChatHandler(
         throw new AppError('Imported file exceeds maximum allowed size', 413, 'PAYLOAD_TOO_LARGE');
       }
       payload = safeJsonParse(req.body);
-    } else if (typeof req.body === 'object' && req.body !== null && 'data' in req.body) {
-      const wrapped = ImportAiChatWrapperRequestSchema.parse(req.body);
-      payload = wrapped.data;
-      sourceTypeRaw = wrapped.sourceType;
-      fileName = wrapped.fileName;
+    } else if (typeof req.body === 'object' && req.body !== null) {
+      assertSafeObjectStructure(req.body);
+      if ('data' in req.body) {
+        const wrapped = ImportAiChatWrapperRequestSchema.parse(req.body);
+        payload = wrapped.data;
+        sourceTypeRaw = wrapped.sourceType;
+        fileName = wrapped.fileName;
+      }
     }
 
     const sourceType =

@@ -43,19 +43,21 @@ async function dispatchCommentAndMentionNotifications(options: {
 
   const actor = members.find((m) => String(m._id) === options.actorId);
   const actorLabel = actor?.fullName ?? 'A collaborator';
-  const loweredContent = options.content.toLowerCase();
   const mentionedUserIds = new Set<string>();
+
+  const hasMentionToken = (tag: string): boolean => {
+    const trimmed = tag.trim();
+    if (trimmed.length === 0) return false;
+    const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`(?:^|[\\s(])@${escaped}(?=$|[\\s.,!?;:)])`, 'i');
+    return pattern.test(options.content);
+  };
 
   for (const member of members) {
     const memberId = String(member._id);
     if (memberId === options.actorId) continue;
 
-    const emailTag = `@${member.email.toLowerCase()}`;
-    const nameTag = `@${member.fullName.trim().toLowerCase()}`;
-    if (
-      loweredContent.includes(emailTag) ||
-      (member.fullName.trim().length > 0 && loweredContent.includes(nameTag))
-    ) {
+    if (hasMentionToken(member.email) || hasMentionToken(member.fullName)) {
       mentionedUserIds.add(memberId);
       await createNotification({
         userId: memberId,

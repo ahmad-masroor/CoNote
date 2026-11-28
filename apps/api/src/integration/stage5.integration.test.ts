@@ -159,6 +159,20 @@ describe('Real-MongoDB Stage 5 End-to-End Integration Suite', () => {
       .send({ content: 'Guest comment attempt' });
     expect(guestComment.status).toBe(403);
 
+    // Partial prefix @Member must NOT trigger a mention for Member Beta.
+    const partialComment = await request(app)
+      .post(`/api/v1/blocks/${blockId}/comments`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ content: 'Partial @Member should not match full name.' });
+    expect(partialComment.status).toBe(201);
+
+    const beforeFullMention = await request(app)
+      .get('/api/v1/notifications?unreadOnly=true')
+      .set('Authorization', `Bearer ${member.token}`);
+    expect(beforeFullMention.body.data.every((n: { type: string }) => n.type !== 'mention')).toBe(
+      true
+    );
+
     // Owner mentions Member Beta in a comment -> live comment + notification events on socket!
     const liveCommentPromise = waitForEvent<{ comment: { id: string; content: string } }>(
       memberSock,
@@ -218,7 +232,7 @@ describe('Real-MongoDB Stage 5 End-to-End Integration Suite', () => {
       .get(`/api/v1/blocks/${blockId}/comments`)
       .set('Authorization', `Bearer ${guest.token}`);
     expect(listComments.status).toBe(200);
-    expect(listComments.body.data).toHaveLength(1);
+    expect(listComments.body.data).toHaveLength(2);
 
     // Owner deletes comment.
     const delComment = await request(app)
@@ -530,13 +544,20 @@ describe('Real-MongoDB Stage 5 End-to-End Integration Suite', () => {
     expect(overLimitRes.status).toBe(413);
     expect(overLimitRes.body.error.code).toBe('PAYLOAD_TOO_LARGE');
 
-    // 3) AI Chat import rejects prototype pollution JSON and accepts valid ChatGPT/Claude/Gemini JSON.
+    // 3) AI Chat import rejects prototype pollution JSON (raw and wrapped) and accepts valid ChatGPT/Claude/Gemini JSON.
     const badProtoRes = await request(app)
       .post(`/api/v1/pages/${pageId}/import-ai-chat`)
       .set('Authorization', `Bearer ${owner.token}`)
       .set('Content-Type', 'application/json')
       .send('{"__proto__":{"polluted":true}}');
     expect(badProtoRes.status).toBe(400);
+
+    const badWrappedProtoRes = await request(app)
+      .post(`/api/v1/pages/${pageId}/import-ai-chat`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .set('Content-Type', 'application/json')
+      .send('{"__proto__":{"polluted":true},"sourceType":"claude","data":{"chat_messages":[]}}');
+    expect(badWrappedProtoRes.status).toBe(400);
 
     const claudeRes = await request(app)
       .post(`/api/v1/pages/${pageId}/import-ai-chat`)
