@@ -6,6 +6,7 @@ import morgan from 'morgan';
 import { config } from './config/index.js';
 import { authRouter } from './modules/auth/auth.router.js';
 import { healthRouter, readinessHandler } from './modules/health/health.router.js';
+import { pagesRouter, workspacePagesRouter } from './modules/pages/pages.router.js';
 import { usersRouter } from './modules/users/users.router.js';
 import { workspacesRouter } from './modules/workspaces/workspaces.router.js';
 import { errorHandler } from './middleware/errorHandler.js';
@@ -47,7 +48,10 @@ export function createApp(): Application {
   apiV1Router.get('/ready', readinessHandler);
   apiV1Router.use('/auth', authRouter);
   apiV1Router.use('/users', usersRouter);
+  // Mount workspacePagesRouter (per-route auth) before workspacesRouter so requireAuth runs once per request.
+  apiV1Router.use('/workspaces', workspacePagesRouter);
   apiV1Router.use('/workspaces', workspacesRouter);
+  apiV1Router.use('/pages', pagesRouter);
 
   // Mount API v1 router
   app.use('/api/v1', apiV1Router);

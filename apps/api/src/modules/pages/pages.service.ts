@@ -1,0 +1,560 @@
+import mongoose from 'mongoose';
+import type {
+  CreatePageRequest,
+  Page,
+  PageTreeNode,
+  PaginationMeta,
+  UpdatePageRequest,
+  WorkspaceRole
+} from '@conote/contracts';
+import { AppError } from '../../middleware/errorHandler.js';
+import { WORKSPACE_PERMISSIONS } from '../permissions/permissions.constants.js';
+import { assertWorkspaceAccess } from '../permissions/permissions.service.js';
+import { WorkspaceModel, type WorkspaceLean } from '../workspaces/workspaces.model.js';
+import { PageModel, toPageDto, type PageLean } from './pages.model.js';
+import type { ListPagesQuery } from './pages.schema.js';
+
+export const MAX_PAGE_TREE_DEPTH = 8;
+
+function buildPaginationMeta(page: number, limit: number, total: number): PaginationMeta {
+  const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
+  return {
+    page,
+    limit,
+    total,
+    totalPages,
+    hasMore: page < totalPages
+  };
+}
+
+function comparePages(a: PageLean, b: PageLean): number {
+  if (a.orderIndex !== b.orderIndex) {
+    return a.orderIndex - b.orderIndex;
+  }
+  const aTime = new Date(a.createdAt).getTime();
+  const bTime = new Date(b.createdAt).getTime();
+  return aTime - bTime;
+}
+
+export function buildPageTree(pages: PageLean[]): PageTreeNode[] {
+  const sorted = [...pages].sort(comparePages);
+  const nodeMap = new Map<string, PageTreeNode>();
+
+  for (const page of sorted) {
+    nodeMap.set(String(page._id), {
+      ...toPageDto(page),
+      children: []
+    });
+  }
+
+  const roots: PageTreeNode[] = [];
+  for (const page of sorted) {
+    const id = String(page._id);
+    const node = nodeMap.get(id)!;
+    const parentId = page.parentPageId ? String(page.parentPageId) : null;
+
+    if (parentId && parentId !== id && nodeMap.has(parentId)) {
+      nodeMap.get(parentId)!.children.push(node);
+    } else {
+      roots.push(node);
+    }
+  }
+
+  return roots;
+}
+
+function getDepthFromRoot(pageMap: Map<string, PageLean>, targetPageId: string): number {
+  let depth = 0;
+  let currentId: string | null = targetPageId;
+  const visited = new Set<string>();
+
+  while (currentId) {
+    if (visited.has(currentId)) {
+      throw new AppError('Page hierarchy cycle detected', 400, 'PAGE_CYCLE_DETECTED');
+    }
+    visited.add(currentId);
+
+    const current = pageMap.get(currentId);
+    if (!current) break;
+    depth += 1;
+    currentId = current.parentPageId ? String(current.parentPageId) : null;
+  }
+
+  return depth;
+}
+
+function isAncestorInChain(
+  pageMap: Map<string, PageLean>,
+  potentialAncestorId: string,
+  startPageId: string
+): boolean {
+  let currentId: string | null = startPageId;
+  const visited = new Set<string>();
+
+  while (currentId) {
+    if (currentId === potentialAncestorId) return true;
+    if (visited.has(currentId)) return false;
+    visited.add(currentId);
+
+    const current = pageMap.get(currentId);
+    if (!current) return false;
+    currentId = current.parentPageId ? String(current.parentPageId) : null;
+  }
+
+  return false;
+}
+
+function collectSubtreeIds(pages: PageLean[], rootPageId: string): string[] {
+  const childrenByParent = new Map<string, string[]>();
+  for (const page of pages) {
+    if (!page.parentPageId) continue;
+    const parentId = String(page.parentPageId);
+    const list = childrenByParent.get(parentId) ?? [];
+    list.push(String(page._id));
+    childrenByParent.set(parentId, list);
+  }
+
+  const result: string[] = [];
+  const queue: string[] = [rootPageId];
+  const visited = new Set<string>();
+
+  while (queue.length > 0) {
+    const currentId = queue.shift()!;
+    if (visited.has(currentId)) continue;
+    visited.add(currentId);
+    result.push(currentId);
+
+    const children = childrenByParent.get(currentId);
+    if (children) {
+      for (const childId of children) {
+        if (!visited.has(childId)) queue.push(childId);
+      }
+    }
+  }
+
+  return result;
+}
+
+function getSubtreeHeight(pages: PageLean[], rootPageId: string): number {
+  const childrenByParent = new Map<string, string[]>();
+  for (const page of pages) {
+    if (!page.parentPageId) continue;
+    const parentId = String(page.parentPageId);
+    const list = childrenByParent.get(parentId) ?? [];
+    list.push(String(page._id));
+    childrenByParent.set(parentId, list);
+  }
+
+  const visited = new Set<string>([rootPageId]);
+  let maxHeight = 1;
+  const queue: Array<{ id: string; depth: number }> = [{ id: rootPageId, depth: 1 }];
+
+  while (queue.length > 0) {
+    const item = queue.shift()!;
+    if (item.depth > maxHeight) maxHeight = item.depth;
+
+    const children = childrenByParent.get(item.id);
+    if (children) {
+      for (const childId of children) {
+        if (!visited.has(childId)) {
+          visited.add(childId);
+          queue.push({ id: childId, depth: item.depth + 1 });
+        }
+      }
+    }
+  }
+
+  return maxHeight;
+}
+
+async function resolveNextOrderIndex(
+  workspaceId: string,
+  parentPageId: string | null
+): Promise<number> {
+  const lastSibling = await PageModel.findOne({
+    workspaceId,
+    parentPageId,
+    isDeleted: false
+  })
+    .sort({ orderIndex: -1 })
+    .lean<PageLean>()
+    .exec();
+
+  return lastSibling ? lastSibling.orderIndex + 1 : 0;
+}
+
+async function loadWorkspacePageMap(workspaceId: string): Promise<Map<string, PageLean>> {
+  const pages = await PageModel.find({ workspaceId, isDeleted: false }).lean<PageLean[]>().exec();
+  const map = new Map<string, PageLean>();
+  for (const p of pages) {
+    map.set(String(p._id), p);
+  }
+  return map;
+}
+
+export async function createPage(
+  workspaceId: string,
+  userId: string,
+  input: CreatePageRequest
+): Promise<Page> {
+  const workspace = await WorkspaceModel.findById(workspaceId).lean<WorkspaceLean>().exec();
+  if (!workspace) {
+    throw new AppError('Workspace not found', 404, 'WORKSPACE_NOT_FOUND');
+  }
+  if (workspace.isArchived) {
+    throw new AppError('Cannot create pages in an archived workspace', 400, 'WORKSPACE_ARCHIVED');
+  }
+
+  const parentPageId = input.parentPageId ?? null;
+  if (parentPageId !== null) {
+    const pageMap = await loadWorkspacePageMap(workspaceId);
+    const parentPage = pageMap.get(parentPageId);
+
+    if (!parentPage) {
+      throw new AppError('Parent page not found in this workspace', 404, 'PARENT_PAGE_NOT_FOUND');
+    }
+
+    const parentDepth = getDepthFromRoot(pageMap, parentPageId);
+    if (parentDepth + 1 > MAX_PAGE_TREE_DEPTH) {
+      throw new AppError(
+        `Maximum page nesting depth (${MAX_PAGE_TREE_DEPTH}) exceeded`,
+        400,
+        'MAX_PAGE_DEPTH_EXCEEDED'
+      );
+    }
+  }
+
+  const orderIndex =
+    input.orderIndex !== undefined
+      ? input.orderIndex
+      : await resolveNextOrderIndex(workspaceId, parentPageId);
+
+  const created = await PageModel.create({
+    workspaceId,
+    parentPageId,
+    title: input.title?.trim() || 'Untitled',
+    icon: input.icon ?? null,
+    coverUrl: input.coverUrl ?? null,
+    orderIndex,
+    isDeleted: false,
+    deletedAt: null,
+    createdBy: userId
+  });
+
+  return toPageDto(created.toObject() as PageLean);
+}
+
+export async function listWorkspacePages(
+  workspaceId: string,
+  query: ListPagesQuery
+): Promise<{ items: Page[]; meta: PaginationMeta }> {
+  const filter: Record<string, unknown> = { workspaceId };
+
+  if (!query.includeDeleted) {
+    filter.isDeleted = false;
+  }
+
+  if (query.parentPageId !== undefined) {
+    filter.parentPageId = query.parentPageId === 'null' ? null : query.parentPageId;
+  }
+
+  const skip = (query.page - 1) * query.limit;
+  const [total, pages] = await Promise.all([
+    PageModel.countDocuments(filter).exec(),
+    PageModel.find(filter)
+      .sort({ orderIndex: 1, createdAt: 1 })
+      .skip(skip)
+      .limit(query.limit)
+      .lean<PageLean[]>()
+      .exec()
+  ]);
+
+  return {
+    items: pages.map(toPageDto),
+    meta: buildPaginationMeta(query.page, query.limit, total)
+  };
+}
+
+export async function getWorkspacePageTree(workspaceId: string): Promise<PageTreeNode[]> {
+  const pages = await PageModel.find({ workspaceId, isDeleted: false })
+    .sort({ orderIndex: 1, createdAt: 1 })
+    .lean<PageLean[]>()
+    .exec();
+
+  return buildPageTree(pages);
+}
+
+export async function getPageByIdForUser(
+  pageId: string,
+  userId: string,
+  includeDeleted = false
+): Promise<{ page: Page; role: WorkspaceRole }> {
+  if (!mongoose.Types.ObjectId.isValid(pageId)) {
+    throw new AppError('Invalid page ID format', 400, 'VALIDATION_ERROR');
+  }
+
+  const page = await PageModel.findById(pageId).lean<PageLean>().exec();
+  if (!page) {
+    throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+  }
+
+  const { membership } = await assertWorkspaceAccess(
+    String(page.workspaceId),
+    userId,
+    WORKSPACE_PERMISSIONS.VIEW_WORKSPACE
+  );
+
+  if (page.isDeleted && !includeDeleted) {
+    throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+  }
+
+  return {
+    page: toPageDto(page),
+    role: membership.role
+  };
+}
+
+export async function updatePageForUser(
+  pageId: string,
+  userId: string,
+  input: UpdatePageRequest
+): Promise<Page> {
+  if (!mongoose.Types.ObjectId.isValid(pageId)) {
+    throw new AppError('Invalid page ID format', 400, 'VALIDATION_ERROR');
+  }
+
+  const existing = await PageModel.findById(pageId).lean<PageLean>().exec();
+  if (!existing) {
+    throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+  }
+
+  const workspaceId = String(existing.workspaceId);
+  const { workspace } = await assertWorkspaceAccess(
+    workspaceId,
+    userId,
+    WORKSPACE_PERMISSIONS.EDIT_CONTENT
+  );
+
+  if (workspace.isArchived) {
+    throw new AppError('Cannot edit pages in an archived workspace', 400, 'WORKSPACE_ARCHIVED');
+  }
+
+  if (existing.isDeleted) {
+    throw new AppError('Cannot update a deleted page; restore it first', 400, 'PAGE_DELETED');
+  }
+
+  if (input.parentPageId !== undefined) {
+    if (input.parentPageId === pageId) {
+      throw new AppError('A page cannot be its own parent', 400, 'INVALID_PAGE_HIERARCHY');
+    }
+
+    if (input.parentPageId !== null) {
+      const workspacePages = await PageModel.find({ workspaceId, isDeleted: false })
+        .lean<PageLean[]>()
+        .exec();
+      const pageMap = new Map<string, PageLean>();
+      for (const p of workspacePages) {
+        pageMap.set(String(p._id), p);
+      }
+
+      if (!pageMap.has(input.parentPageId)) {
+        throw new AppError(
+          'Parent page not found in this workspace',
+          404,
+          'PARENT_PAGE_NOT_FOUND'
+        );
+      }
+
+      if (isAncestorInChain(pageMap, pageId, input.parentPageId)) {
+        throw new AppError(
+          'Cannot move a page inside one of its own descendants',
+          400,
+          'PAGE_CYCLE_DETECTED'
+        );
+      }
+
+      const targetParentDepth = getDepthFromRoot(pageMap, input.parentPageId);
+      const subtreeHeight = getSubtreeHeight(workspacePages, pageId);
+      if (targetParentDepth + subtreeHeight > MAX_PAGE_TREE_DEPTH) {
+        throw new AppError(
+          `Maximum page nesting depth (${MAX_PAGE_TREE_DEPTH}) exceeded`,
+          400,
+          'MAX_PAGE_DEPTH_EXCEEDED'
+        );
+      }
+    }
+  }
+
+  const updateFields: Partial<{
+    title: string;
+    icon: string | null;
+    coverUrl: string | null;
+    parentPageId: string | null;
+    orderIndex: number;
+  }> = {};
+
+  if (input.title !== undefined) updateFields.title = input.title.trim();
+  if (input.icon !== undefined) updateFields.icon = input.icon;
+  if (input.coverUrl !== undefined) updateFields.coverUrl = input.coverUrl;
+  if (input.parentPageId !== undefined) updateFields.parentPageId = input.parentPageId;
+  if (input.orderIndex !== undefined) updateFields.orderIndex = input.orderIndex;
+
+  const updated = await PageModel.findByIdAndUpdate(
+    pageId,
+    { $set: updateFields },
+    { new: true, runValidators: true }
+  )
+    .lean<PageLean>()
+    .exec();
+
+  if (!updated) {
+    throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+  }
+
+  return toPageDto(updated);
+}
+
+export async function softDeletePageForUser(
+  pageId: string,
+  userId: string
+): Promise<{ page: Page; deletedCount: number }> {
+  if (!mongoose.Types.ObjectId.isValid(pageId)) {
+    throw new AppError('Invalid page ID format', 400, 'VALIDATION_ERROR');
+  }
+
+  const existing = await PageModel.findById(pageId).lean<PageLean>().exec();
+  if (!existing) {
+    throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+  }
+
+  const workspaceId = String(existing.workspaceId);
+  const { workspace } = await assertWorkspaceAccess(
+    workspaceId,
+    userId,
+    WORKSPACE_PERMISSIONS.EDIT_CONTENT
+  );
+
+  if (workspace.isArchived) {
+    throw new AppError('Cannot delete pages in an archived workspace', 400, 'WORKSPACE_ARCHIVED');
+  }
+
+  if (existing.isDeleted) {
+    return {
+      page: toPageDto(existing),
+      deletedCount: 0
+    };
+  }
+
+  const activePages = await PageModel.find({ workspaceId, isDeleted: false })
+    .lean<PageLean[]>()
+    .exec();
+  const idsToDelete = collectSubtreeIds(activePages, pageId);
+  const now = new Date();
+
+  await PageModel.updateMany(
+    { _id: { $in: idsToDelete }, workspaceId },
+    { $set: { isDeleted: true, deletedAt: now } }
+  ).exec();
+
+  const deletedPage = await PageModel.findById(pageId).lean<PageLean>().exec();
+  if (!deletedPage) {
+    throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+  }
+
+  return {
+    page: toPageDto(deletedPage),
+    deletedCount: idsToDelete.length
+  };
+}
+
+export async function restorePageForUser(
+  pageId: string,
+  userId: string
+): Promise<{ page: Page; restoredCount: number }> {
+  if (!mongoose.Types.ObjectId.isValid(pageId)) {
+    throw new AppError('Invalid page ID format', 400, 'VALIDATION_ERROR');
+  }
+
+  const existing = await PageModel.findById(pageId).lean<PageLean>().exec();
+  if (!existing) {
+    throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+  }
+
+  const workspaceId = String(existing.workspaceId);
+  const { workspace } = await assertWorkspaceAccess(
+    workspaceId,
+    userId,
+    WORKSPACE_PERMISSIONS.EDIT_CONTENT
+  );
+
+  if (workspace.isArchived) {
+    throw new AppError('Cannot restore pages in an archived workspace', 400, 'WORKSPACE_ARCHIVED');
+  }
+
+  if (!existing.isDeleted) {
+    throw new AppError('Page is not in trash', 400, 'PAGE_NOT_DELETED');
+  }
+
+  const deletedBatchTime = existing.deletedAt ? new Date(existing.deletedAt).getTime() : null;
+  const deletedPages = await PageModel.find({ workspaceId, isDeleted: true })
+    .lean<PageLean[]>()
+    .exec();
+
+  const matchingBatchPages =
+    deletedBatchTime !== null
+      ? deletedPages.filter(
+          (p) => p.deletedAt && new Date(p.deletedAt).getTime() === deletedBatchTime
+        )
+      : [existing];
+
+  const idsToRestore = collectSubtreeIds(matchingBatchPages, pageId);
+  const restoredIdSet = new Set(idsToRestore);
+  const subtreePages = matchingBatchPages.filter((p) => restoredIdSet.has(String(p._id)));
+  const subtreeHeight = getSubtreeHeight(subtreePages, pageId);
+
+  if (subtreeHeight > MAX_PAGE_TREE_DEPTH) {
+    throw new AppError(
+      `Maximum page nesting depth (${MAX_PAGE_TREE_DEPTH}) exceeded`,
+      400,
+      'MAX_PAGE_DEPTH_EXCEEDED'
+    );
+  }
+
+  // If the original parent is missing/deleted, or restoring the full subtree under it would
+  // exceed MAX_PAGE_TREE_DEPTH, detach the restored subtree root to top-level so trashed
+  // pages remain recoverable without violating the depth cap.
+  let nextParentId: string | null = existing.parentPageId ? String(existing.parentPageId) : null;
+  if (nextParentId !== null) {
+    const activeMap = await loadWorkspacePageMap(workspaceId);
+    const parent = activeMap.get(nextParentId);
+    if (!parent || getDepthFromRoot(activeMap, nextParentId) + subtreeHeight > MAX_PAGE_TREE_DEPTH) {
+      nextParentId = null;
+    }
+  }
+
+  await PageModel.findByIdAndUpdate(pageId, {
+    $set: {
+      isDeleted: false,
+      deletedAt: null,
+      parentPageId: nextParentId
+    }
+  }).exec();
+
+  const descendantIds = idsToRestore.filter((id) => id !== pageId);
+  if (descendantIds.length > 0) {
+    await PageModel.updateMany(
+      { _id: { $in: descendantIds }, workspaceId },
+      { $set: { isDeleted: false, deletedAt: null } }
+    ).exec();
+  }
+
+  const restored = await PageModel.findById(pageId).lean<PageLean>().exec();
+  if (!restored) {
+    throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+  }
+
+  return {
+    page: toPageDto(restored),
+    restoredCount: idsToRestore.length
+  };
+}

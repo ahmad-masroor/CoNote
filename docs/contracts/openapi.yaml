@@ -317,6 +317,105 @@ paths:
         '200':
           description: Member removed
 
+  /api/v1/workspaces/{wId}/pages:
+    get:
+      summary: List workspace pages (flat paginated)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: wId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated workspace pages
+    post:
+      summary: Create a page in workspace
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: wId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Page created
+
+  /api/v1/workspaces/{wId}/page-tree:
+    get:
+      summary: Retrieve nested workspace page tree
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: wId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Nested page tree
+
+  /api/v1/pages/{id}:
+    get:
+      summary: Get page metadata
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Page metadata
+    patch:
+      summary: Update page metadata or parent
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Page updated
+    delete:
+      summary: Soft delete page and descendants
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Page soft deleted
+
+  /api/v1/pages/{id}/restore:
+    post:
+      summary: Restore soft-deleted page from trash
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Page restored
+
   /api/v1/pages/{id}/blocks:
     get:
       summary: Retrieve blocks for a page

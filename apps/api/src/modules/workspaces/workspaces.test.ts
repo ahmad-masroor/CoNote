@@ -723,4 +723,39 @@ describe('Workspaces & RBAC endpoints', () => {
     expect(String(storedWs.ownerId)).toBe(String(memberId));
     expect(oldOwnerMem.role).toBe('admin');
   });
+
+  it('executes requireAuth exactly once on /workspaces and /workspaces/:id routes', async () => {
+    const ws = await request(app)
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'Single Auth Workspace', slug: 'single-auth-ws' });
+    const workspaceId = ws.body.data.id as string;
+
+    const { UserModel } = await import('../users/users.model.js');
+    const findByIdSpy = vi.spyOn(UserModel, 'findById');
+
+    findByIdSpy.mockClear();
+    const listRes = await request(app)
+      .get('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(listRes.status).toBe(200);
+    expect(findByIdSpy).toHaveBeenCalledTimes(1);
+
+    findByIdSpy.mockClear();
+    const getRes = await request(app)
+      .get(`/api/v1/workspaces/${workspaceId}`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(getRes.status).toBe(200);
+    expect(findByIdSpy).toHaveBeenCalledTimes(1);
+
+    findByIdSpy.mockClear();
+    const patchRes = await request(app)
+      .patch(`/api/v1/workspaces/${workspaceId}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'Renamed Once' });
+    expect(patchRes.status).toBe(200);
+    expect(findByIdSpy).toHaveBeenCalledTimes(1);
+
+    findByIdSpy.mockRestore();
+  });
 });
