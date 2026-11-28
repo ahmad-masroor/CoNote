@@ -8,6 +8,7 @@ import { authRouter } from './modules/auth/auth.router.js';
 import { blocksRouter, pageBlocksRouter } from './modules/blocks/blocks.router.js';
 import { blockCommentsRouter, commentsRouter } from './modules/comments/comments.router.js';
 import { healthRouter, readinessHandler } from './modules/health/health.router.js';
+import { pageExportsRouter } from './modules/exports/exports.router.js';
 import { pageImportsRouter } from './modules/imports/imports.router.js';
 import { notificationsRouter } from './modules/notifications/notifications.router.js';
 import { pagesRouter, workspacePagesRouter } from './modules/pages/pages.router.js';
@@ -88,6 +89,7 @@ export function createApp(): Application {
   apiV1Router.use('/pages', pageShareLinksRouter);
   apiV1Router.use('/pages', pageVersionsRouter);
   apiV1Router.use('/pages', pageImportsRouter);
+  apiV1Router.use('/pages', pageExportsRouter);
   apiV1Router.use('/pages', pagesRouter);
   // Mount per-route-auth block subrouters before blocksRouter so requireAuth runs once per /blocks* request.
   apiV1Router.use('/blocks', blockCommentsRouter);

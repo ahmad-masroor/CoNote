@@ -9,4 +9,5 @@ export * from './sharing.js';
 export * from './versions.js';
 export * from './search.js';
 export * from './imports.js';
+export * from './exports.js';
 export * from './notifications.js';
