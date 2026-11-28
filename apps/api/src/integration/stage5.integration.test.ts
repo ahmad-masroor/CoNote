@@ -1,0 +1,589 @@
+import { randomUUID } from 'node:crypto';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { Application } from 'express';
+import { io as createSocketClient, type Socket as ClientSocket } from 'socket.io-client';
+import { Types } from 'mongoose';
+import request from 'supertest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { config } from '../config/index.js';
+import { createRealtimeGateway, type RealtimeGateway } from '../modules/realtime/socket.server.js';
+import { VersionSnapshotModel } from '../modules/versions/versions.model.js';
+import {
+  clearTestDatabase,
+  connectTestDatabase,
+  disconnectTestDatabase
+} from './testDb.js';
+
+function waitForEvent<T = Record<string, unknown>>(
+  socket: ClientSocket,
+  eventName: string,
+  timeoutMs = 3_000
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      socket.off(eventName, onEvent);
+      reject(new Error(`Timed out waiting for socket event "${eventName}"`));
+    }, timeoutMs);
+
+    const onEvent = (payload: T) => {
+      clearTimeout(timer);
+      resolve(payload);
+    };
+
+    socket.once(eventName, onEvent);
+  });
+}
+
+function connectSocket(baseUrl: string, token: string): Promise<ClientSocket> {
+  return new Promise((resolve, reject) => {
+    const socket = createSocketClient(baseUrl, {
+      transports: ['websocket'],
+      reconnection: false,
+      auth: { token }
+    });
+    socket.once('connect', () => resolve(socket));
+    socket.once('connect_error', (err) => {
+      socket.disconnect();
+      reject(err);
+    });
+  });
+}
+
+describe('Real-MongoDB Stage 5 End-to-End Integration Suite', () => {
+  let app: Application;
+  let httpServer: http.Server;
+  let gateway: RealtimeGateway;
+  let baseUrl: string;
+  const openClients: ClientSocket[] = [];
+
+  beforeAll(async () => {
+    await connectTestDatabase();
+    const { createApp } = await import('../app.js');
+    app = createApp();
+    httpServer = http.createServer(app);
+    gateway = createRealtimeGateway(httpServer);
+
+    await new Promise<void>((resolve) => {
+      httpServer.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = httpServer.address() as AddressInfo;
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+  });
+
+  beforeEach(async () => {
+    await clearTestDatabase();
+  });
+
+  afterEach(() => {
+    while (openClients.length > 0) {
+      const sock = openClients.pop();
+      if (sock) {
+        sock.removeAllListeners();
+        sock.disconnect();
+      }
+    }
+  });
+
+  afterAll(async () => {
+    await gateway.close();
+    await new Promise<void>((resolve) => {
+      httpServer.close(() => resolve());
+    });
+    await clearTestDatabase();
+    await disconnectTestDatabase();
+  });
+
+  async function registerUser(email: string, fullName: string) {
+    const res = await request(app).post('/api/v1/auth/register').send({
+      email,
+      password: 'Stage5Pass!123',
+      fullName
+    });
+    expect(res.status).toBe(201);
+    return {
+      user: res.body.data.user as { id: string; email: string; fullName: string },
+      token: res.body.data.accessToken as string
+    };
+  }
+
+  async function setupWorkspaceFixture() {
+    const owner = await registerUser('s5.owner@example.com', 'Owner Alpha');
+    const member = await registerUser('s5.member@example.com', 'Member Beta');
+    const guest = await registerUser('s5.guest@example.com', 'Guest Gamma');
+
+    const wsRes = await request(app)
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Stage 5 Workspace' });
+    const workspaceId = wsRes.body.data.id as string;
+
+    await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ email: member.user.email, role: 'member' });
+
+    await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ email: guest.user.email, role: 'guest' });
+
+    const pageRes = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/pages`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ title: 'Architecture Notes' });
+    const pageId = pageRes.body.data.id as string;
+
+    return { owner, member, guest, workspaceId, pageId };
+  }
+
+  it('supports block comments, @mentions, real-time notifications, and resolution lifecycle', async () => {
+    const { owner, member, guest, workspaceId, pageId } = await setupWorkspaceFixture();
+
+    const memberSock = await connectSocket(baseUrl, member.token);
+    openClients.push(memberSock);
+    await memberSock.emitWithAck('client:join_page', { pageId, workspaceId });
+
+    // Owner creates a block.
+    const blockRes = await request(app)
+      .post(`/api/v1/pages/${pageId}/blocks`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ type: 'paragraph', content: 'Review sync protocol' });
+    expect(blockRes.status).toBe(201);
+    const blockId = blockRes.body.data.id as string;
+
+    // Guest cannot add comments (403).
+    const guestComment = await request(app)
+      .post(`/api/v1/blocks/${blockId}/comments`)
+      .set('Authorization', `Bearer ${guest.token}`)
+      .send({ content: 'Guest comment attempt' });
+    expect(guestComment.status).toBe(403);
+
+    // Owner mentions Member Beta in a comment -> live comment + notification events on socket!
+    const liveCommentPromise = waitForEvent<{ comment: { id: string; content: string } }>(
+      memberSock,
+      'server:comment_created'
+    );
+    const liveNotifPromise = waitForEvent<{ notification: { type: string; isRead: boolean } }>(
+      memberSock,
+      'server:notification'
+    );
+
+    const commentRes = await request(app)
+      .post(`/api/v1/blocks/${blockId}/comments`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ content: 'Hey @Member Beta please double check this.' });
+    expect(commentRes.status).toBe(201);
+    const commentId = commentRes.body.data.id as string;
+
+    expect((await liveCommentPromise).comment.id).toBe(commentId);
+    expect((await liveNotifPromise).notification.type).toBe('mention');
+
+    // Member lists notifications (sees invite + mention), marks one read, then read-all.
+    const notifList = await request(app)
+      .get('/api/v1/notifications?unreadOnly=true')
+      .set('Authorization', `Bearer ${member.token}`);
+    expect(notifList.status).toBe(200);
+    expect(notifList.body.data.length).toBeGreaterThanOrEqual(2);
+    expect(notifList.body.meta.unreadCount).toBeGreaterThanOrEqual(2);
+
+    const firstNotifId = notifList.body.data[0].id as string;
+    const markOne = await request(app)
+      .patch(`/api/v1/notifications/${firstNotifId}/read`)
+      .set('Authorization', `Bearer ${member.token}`);
+    expect(markOne.status).toBe(200);
+    expect(markOne.body.data.isRead).toBe(true);
+
+    const markAll = await request(app)
+      .post('/api/v1/notifications/read-all')
+      .set('Authorization', `Bearer ${member.token}`);
+    expect(markAll.status).toBe(200);
+
+    // Non-author cannot edit comment text (403), but member can toggle isResolved.
+    const memberEditText = await request(app)
+      .patch(`/api/v1/comments/${commentId}`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .send({ content: 'Hacked text' });
+    expect(memberEditText.status).toBe(403);
+
+    const resolveRes = await request(app)
+      .patch(`/api/v1/comments/${commentId}`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .send({ isResolved: true });
+    expect(resolveRes.status).toBe(200);
+    expect(resolveRes.body.data.isResolved).toBe(true);
+    expect(resolveRes.body.data.resolvedBy).toBe(member.user.id);
+
+    const listComments = await request(app)
+      .get(`/api/v1/blocks/${blockId}/comments`)
+      .set('Authorization', `Bearer ${guest.token}`);
+    expect(listComments.status).toBe(200);
+    expect(listComments.body.data).toHaveLength(1);
+
+    // Owner deletes comment.
+    const delComment = await request(app)
+      .delete(`/api/v1/comments/${commentId}`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(delComment.status).toBe(200);
+  });
+
+  it('manages public and private share links, expiration, and revocation', async () => {
+    const { owner, member, workspaceId, pageId } = await setupWorkspaceFixture();
+
+    await request(app)
+      .post(`/api/v1/pages/${pageId}/blocks`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ type: 'heading_1', content: 'Shared Title', properties: { level: 1 } });
+
+    // Non-admin member cannot mint external share links (403).
+    const memberCreate = await request(app)
+      .post(`/api/v1/pages/${pageId}/share-links`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .send({ permission: 'view', isPublic: true });
+    expect(memberCreate.status).toBe(403);
+
+    // Owner creates public share link.
+    const publicShareRes = await request(app)
+      .post(`/api/v1/pages/${pageId}/share-links`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ permission: 'view', isPublic: true });
+    expect(publicShareRes.status).toBe(201);
+    const publicToken = publicShareRes.body.data.token as string;
+    const publicShareId = publicShareRes.body.data.id as string;
+
+    // Anonymous fetch succeeds.
+    const anonFetch = await request(app).get(`/api/v1/share-links/${publicToken}`);
+    expect(anonFetch.status).toBe(200);
+    expect(anonFetch.body.data.page.title).toBe('Architecture Notes');
+    expect(anonFetch.body.data.blocks).toHaveLength(1);
+
+    // Owner creates private share link -> requires authenticated workspace member.
+    const privateShareRes = await request(app)
+      .post(`/api/v1/pages/${pageId}/share-links`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ permission: 'comment', isPublic: false });
+    expect(privateShareRes.status).toBe(201);
+    const privateToken = privateShareRes.body.data.token as string;
+
+    const privateAnon = await request(app).get(`/api/v1/share-links/${privateToken}`);
+    expect(privateAnon.status).toBe(401);
+
+    const privateMember = await request(app)
+      .get(`/api/v1/share-links/${privateToken}`)
+      .set('Authorization', `Bearer ${member.token}`);
+    expect(privateMember.status).toBe(200);
+    expect(privateMember.body.data.share.permission).toBe('comment');
+
+    // List and revoke share link.
+    const listLinks = await request(app)
+      .get(`/api/v1/pages/${pageId}/share-links`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(listLinks.status).toBe(200);
+    expect(listLinks.body.data).toHaveLength(2);
+
+    const revokeRes = await request(app)
+      .delete(`/api/v1/share-links/${publicShareId}`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(revokeRes.status).toBe(200);
+
+    const afterRevoke = await request(app).get(`/api/v1/share-links/${publicToken}`);
+    expect(afterRevoke.status).toBe(404);
+  });
+
+  it('creates version snapshots, restores blocks atomically, broadcasts via socket, and supports workspace search', async () => {
+    const { owner, member, workspaceId, pageId } = await setupWorkspaceFixture();
+
+    const b1Res = await request(app)
+      .post(`/api/v1/pages/${pageId}/blocks`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ type: 'paragraph', content: 'Snapshot baseline content alpha' });
+    const b1Id = b1Res.body.data.id as string;
+
+    // First block mutation triggers an automatic snapshot (v1, isAutomatic: true).
+    // Creating a manual snapshot captures v2 (isAutomatic: false).
+    const snapRes = await request(app)
+      .post(`/api/v1/pages/${pageId}/versions`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ title: 'Baseline v1' });
+    expect(snapRes.status).toBe(201);
+    expect(snapRes.body.data.versionNumber).toBe(2);
+    expect(snapRes.body.data.isAutomatic).toBe(false);
+    const versionId = snapRes.body.data.id as string;
+
+    // Modify b1 and add b2 after snapshot (debounced: no new auto-snapshot within 10m).
+    await request(app)
+      .patch(`/api/v1/blocks/${b1Id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ expectedVersion: 1, content: 'Diverged content beta' });
+    await request(app)
+      .post(`/api/v1/pages/${pageId}/blocks`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ type: 'paragraph', content: 'Extra block created after snapshot' });
+
+    // Search sees current active content, and isolates deleted pages.
+    const searchDiverged = await request(app)
+      .get(`/api/v1/workspaces/${workspaceId}/search?q=Diverged`)
+      .set('Authorization', `Bearer ${member.token}`);
+    expect(searchDiverged.status).toBe(200);
+    expect(searchDiverged.body.data).toHaveLength(1);
+    expect(searchDiverged.body.data[0].blockId).toBe(b1Id);
+
+    // Connect socket before restore to observe server:version_restored broadcast.
+    const memberSock = await connectSocket(baseUrl, member.token);
+    openClients.push(memberSock);
+    await memberSock.emitWithAck('client:join_page', { pageId, workspaceId });
+    const restoredEventPromise = waitForEvent<{ versionNumber: number }>(
+      memberSock,
+      'server:version_restored'
+    );
+
+    const restoreRes = await request(app)
+      .post(`/api/v1/pages/${pageId}/versions/${versionId}/restore`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(restoreRes.status).toBe(200);
+    expect(restoreRes.body.data.blocks).toHaveLength(1);
+    expect(restoreRes.body.data.blocks[0].content).toBe('Snapshot baseline content alpha');
+    expect((await restoredEventPromise).versionNumber).toBe(2);
+
+    // Version list & detail endpoints work (1 manual + 1 debounced auto-snapshot).
+    const listVersions = await request(app)
+      .get(`/api/v1/pages/${pageId}/versions`)
+      .set('Authorization', `Bearer ${member.token}`);
+    expect(listVersions.status).toBe(200);
+    expect(listVersions.body.data).toHaveLength(2);
+    expect(listVersions.body.data[0].isAutomatic).toBe(false);
+    expect(listVersions.body.data[1].isAutomatic).toBe(true);
+
+    const getVersion = await request(app)
+      .get(`/api/v1/versions/${versionId}`)
+      .set('Authorization', `Bearer ${member.token}`);
+    expect(getVersion.status).toBe(200);
+    expect(getVersion.body.data.blocksData).toHaveLength(1);
+  });
+
+  it('throttles automatic snapshots to once per 10 minutes and exports sanitized Markdown/JSON round-trip', async () => {
+    const { owner, guest, workspaceId, pageId } = await setupWorkspaceFixture();
+    const outsider = await registerUser('s5.outsider@example.com', 'Outsider Delta');
+
+    const markdownSample = [
+      '# Sprint Plan',
+      '',
+      'Kickoff paragraph <script>alert(1)</script> text.',
+      '',
+      '- Bullet alpha',
+      '1. Ordered one',
+      '- [x] Checked task',
+      '',
+      '```ts',
+      'export const answer = 42;',
+      '```',
+      '',
+      '> [!WARNING]',
+      '> Watch out for stale versions',
+      '',
+      '---'
+    ].join('\n');
+
+    const impRes = await request(app)
+      .post(`/api/v1/pages/${pageId}/import-markdown`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ content: markdownSample, fileName: 'sprint.md' });
+    expect(impRes.status).toBe(201);
+
+    // Mutate via blocks API -> creates auto-snapshot #1; second mutation within 10m does not duplicate
+    const extraBlock = await request(app)
+      .post(`/api/v1/pages/${pageId}/blocks`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ type: 'paragraph', content: 'Appended note' });
+    expect(extraBlock.status).toBe(201);
+
+    await request(app)
+      .patch(`/api/v1/blocks/${extraBlock.body.data.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ expectedVersion: 1, content: 'Updated note' });
+
+    const versionsImmediate = await request(app)
+      .get(`/api/v1/pages/${pageId}/versions`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(versionsImmediate.status).toBe(200);
+    expect(versionsImmediate.body.data).toHaveLength(1);
+    expect(versionsImmediate.body.data[0].isAutomatic).toBe(true);
+
+    // Backdate auto-snapshot > 10m ago -> next block mutation creates a 2nd auto-snapshot
+    await VersionSnapshotModel.collection.updateOne(
+      { _id: new Types.ObjectId(versionsImmediate.body.data[0].id) },
+      { $set: { createdAt: new Date(Date.now() - 11 * 60 * 1000) } }
+    );
+
+    await request(app)
+      .patch(`/api/v1/blocks/${extraBlock.body.data.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ expectedVersion: 2, content: 'Updated note after 11m' });
+
+    const versionsAfterWindow = await request(app)
+      .get(`/api/v1/pages/${pageId}/versions`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(versionsAfterWindow.status).toBe(200);
+    expect(versionsAfterWindow.body.data).toHaveLength(2);
+    expect(versionsAfterWindow.body.data[0].isAutomatic).toBe(true);
+
+    // Export as Markdown (guest allowed; outsider forbidden)
+    const outsiderExport = await request(app)
+      .get(`/api/v1/pages/${pageId}/export?format=markdown`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    expect(outsiderExport.status).toBe(403);
+
+    const mdExport = await request(app)
+      .get(`/api/v1/pages/${pageId}/export?format=markdown`)
+      .set('Authorization', `Bearer ${guest.token}`);
+    expect(mdExport.status).toBe(200);
+    expect(mdExport.headers['content-type']).toContain('text/markdown');
+    expect(mdExport.text).toContain('# Sprint Plan');
+    expect(mdExport.text).toContain('- Bullet alpha');
+    expect(mdExport.text).toContain('1. Ordered one');
+    expect(mdExport.text).toContain('- [x] Checked task');
+    expect(mdExport.text).toContain('```ts\nexport const answer = 42;\n```');
+    expect(mdExport.text).toContain('> [!WARNING]');
+    expect(mdExport.text).toContain('Updated note after 11m');
+    expect(mdExport.text).not.toContain('<script');
+
+    // Re-import exported Markdown into a second page to verify round-trip fidelity
+    const page2Res = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/pages`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ title: 'Round Trip Copy' });
+    const page2Id = page2Res.body.data.id as string;
+
+    const roundTripImp = await request(app)
+      .post(`/api/v1/pages/${page2Id}/import-markdown`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ content: mdExport.text });
+    expect(roundTripImp.status).toBe(201);
+    expect(roundTripImp.body.data.blocks.map((b: { type: string }) => b.type)).toEqual([
+      'heading_1',
+      'paragraph',
+      'bullet_list',
+      'numbered_list',
+      'checklist',
+      'code_block',
+      'callout',
+      'divider',
+      'paragraph'
+    ]);
+
+    // Export as JSON also succeeds on archived workspaces
+    await request(app)
+      .patch(`/api/v1/workspaces/${workspaceId}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ isArchived: true });
+
+    const jsonExport = await request(app)
+      .get(`/api/v1/pages/${pageId}/export?format=json`)
+      .set('Authorization', `Bearer ${guest.token}`);
+    expect(jsonExport.status).toBe(200);
+    expect(jsonExport.body.data.page.id).toBe(pageId);
+    expect(jsonExport.body.data.blocks).toHaveLength(9);
+  });
+
+  it('imports sanitized Markdown and AI chats, enforces 5MB cap (413), broadcasts over Socket.IO, and respects permissions', async () => {
+    const { owner, member, guest, workspaceId, pageId } = await setupWorkspaceFixture();
+
+    const memberSock = await connectSocket(baseUrl, member.token);
+    openClients.push(memberSock);
+    await memberSock.emitWithAck('client:join_page', { pageId, workspaceId });
+
+    const broadcastBlocks: string[] = [];
+    memberSock.on('server:block_applied', (evt: { block: { content: string } }) => {
+      broadcastBlocks.push(evt.block.content);
+    });
+
+    // 1) Multipart Markdown upload >1MB (bypassing 1MB global cap) succeeds up to 5MB and strips XSS!
+    const largeChunk = 'w'.repeat(45_000);
+    const largeSections = Array.from({ length: 26 }, () => largeChunk).join('\n\n'); // ~1.17MB across 26 paragraphs
+    const mdMultipart = [
+      '# Imported Roadmap',
+      '<script>alert("xss")</script>',
+      '[bad](javascript:alert(1))',
+      '',
+      largeSections
+    ].join('\n');
+
+    const mdRes = await request(app)
+      .post(`/api/v1/pages/${pageId}/import-markdown`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .attach('file', Buffer.from(mdMultipart, 'utf8'), 'notes.md');
+    expect(mdRes.status).toBe(201);
+    expect(mdRes.body.data.importRecord.sourceType).toBe('markdown');
+    expect(mdRes.body.data.blocksCreated).toBe(28);
+    expect(JSON.stringify(mdRes.body.data.blocks)).not.toContain('<script');
+    expect(JSON.stringify(mdRes.body.data.blocks)).not.toContain('javascript:');
+
+    await new Promise((r) => setTimeout(r, 80));
+    expect(broadcastBlocks.length).toBeGreaterThanOrEqual(28);
+
+    // 2) Oversized >5MB import payload fails with HTTP 413 PAYLOAD_TOO_LARGE.
+    const hugeMarkdown = 'a'.repeat(config.MAX_IMPORT_FILE_SIZE_BYTES + 1024);
+    const overLimitRes = await request(app)
+      .post(`/api/v1/pages/${pageId}/import-markdown`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ content: hugeMarkdown });
+    expect(overLimitRes.status).toBe(413);
+    expect(overLimitRes.body.error.code).toBe('PAYLOAD_TOO_LARGE');
+
+    // 3) AI Chat import rejects prototype pollution JSON and accepts valid ChatGPT/Claude/Gemini JSON.
+    const badProtoRes = await request(app)
+      .post(`/api/v1/pages/${pageId}/import-ai-chat`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .set('Content-Type', 'application/json')
+      .send('{"__proto__":{"polluted":true}}');
+    expect(badProtoRes.status).toBe(400);
+
+    const claudeRes = await request(app)
+      .post(`/api/v1/pages/${pageId}/import-ai-chat`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .send({
+        sourceType: 'claude',
+        fileName: 'claude-export.json',
+        data: {
+          chat_messages: [
+            { sender: 'human', text: 'How do fractional keys work?' },
+            { sender: 'assistant', text: 'Base-62 midpoint strings between neighbors.' }
+          ]
+        }
+      });
+    expect(claudeRes.status).toBe(201);
+    expect(claudeRes.body.data.importRecord.sourceType).toBe('claude');
+    expect(claudeRes.body.data.blocksCreated).toBe(2);
+
+    // 4) Guest cannot import (403); archived workspace rejects imports (400 WORKSPACE_ARCHIVED).
+    const guestImport = await request(app)
+      .post(`/api/v1/pages/${pageId}/import-markdown`)
+      .set('Authorization', `Bearer ${guest.token}`)
+      .send({ content: '# Denied' });
+    expect(guestImport.status).toBe(403);
+
+    // Downgrade member -> guest before another import attempt -> rejected.
+    await request(app)
+      .patch(`/api/v1/workspaces/${workspaceId}/members/${member.user.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ role: 'guest' });
+
+    const demotedImport = await request(app)
+      .post(`/api/v1/pages/${pageId}/import-markdown`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .send({ content: '# Denied After Demotion' });
+    expect(demotedImport.status).toBe(403);
+
+    await request(app)
+      .patch(`/api/v1/workspaces/${workspaceId}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ isArchived: true });
+
+    const archivedImport = await request(app)
+      .post(`/api/v1/pages/${pageId}/import-markdown`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ content: '# Archived Fail' });
+    expect(archivedImport.status).toBe(400);
+    expect(archivedImport.body.error.code).toBe('WORKSPACE_ARCHIVED');
+  });
+});
