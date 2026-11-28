@@ -14,7 +14,9 @@ export interface BlockAppliedBroadcast extends ServerBlockApplied {
 
 export interface RealtimeBroadcaster {
   emitBlockApplied(event: BlockAppliedBroadcast): void;
+  emitPageEvent(pageId: string, eventName: string, payload: unknown): void;
   emitWorkspaceEvent(workspaceId: string, eventName: string, payload: unknown): void;
+  emitToUser(userId: string, eventName: string, payload: unknown): void;
   evictWorkspaceUser(
     workspaceId: string,
     userId: string,
@@ -37,7 +39,9 @@ export interface BlockMutationEventInput {
 
 const noopBroadcaster: RealtimeBroadcaster = {
   emitBlockApplied: () => undefined,
+  emitPageEvent: () => undefined,
   emitWorkspaceEvent: () => undefined,
+  emitToUser: () => undefined,
   evictWorkspaceUser: () => undefined,
   evictWorkspace: () => undefined,
   evictPage: () => undefined,

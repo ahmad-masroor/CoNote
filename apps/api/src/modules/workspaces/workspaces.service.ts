@@ -12,6 +12,7 @@ import type {
 import { withOptionalTransaction } from '../../db/transaction.js';
 import { logger } from '../../lib/logger.js';
 import { AppError } from '../../middleware/errorHandler.js';
+import { createNotification } from '../notifications/notifications.service.js';
 import { WORKSPACE_ROLE_WEIGHT } from '../permissions/permissions.constants.js';
 import { getRealtimeBroadcaster } from '../realtime/realtime.broadcaster.js';
 import { toUserSummary, UserModel, type UserLean } from '../users/users.model.js';
@@ -439,7 +440,8 @@ export async function listWorkspaceMembers(
 export async function inviteWorkspaceMember(
   workspaceId: string,
   actorRole: WorkspaceRole,
-  input: InviteWorkspaceMemberRequest
+  input: InviteWorkspaceMemberRequest,
+  actorId?: string
 ): Promise<WorkspaceMember> {
   if (actorRole === 'admin' && input.role === 'admin') {
     throw new AppError(
@@ -449,7 +451,7 @@ export async function inviteWorkspaceMember(
     );
   }
 
-  await assertWorkspaceNotArchived(workspaceId, 'invite members');
+  const workspaceDoc = await assertWorkspaceNotArchived(workspaceId, 'invite members');
 
   const targetUser = await UserModel.findOne({ email: input.email.trim().toLowerCase() })
     .lean<UserLean>()
@@ -485,6 +487,15 @@ export async function inviteWorkspaceMember(
       workspaceId,
       member
     });
+    if (actorId) {
+      await createNotification({
+        userId: String(targetUser._id),
+        type: 'invite',
+        actorId,
+        workspaceId,
+        message: `You were added to workspace "${workspaceDoc.name}" as ${input.role}`
+      });
+    }
     return member;
   } catch (error) {
     if (isDuplicateKeyError(error)) {
@@ -571,6 +582,13 @@ export async function updateWorkspaceMemberRole(
   if (newRole === 'owner' && targetUserId !== actorId) {
     await broadcaster.evictWorkspaceUser(workspaceId, actorId, 'ROLE_REVOKED');
   }
+  await createNotification({
+    userId: targetUserId,
+    type: 'permission_change',
+    actorId,
+    workspaceId,
+    message: `Your role in the workspace was updated from ${targetMembership.role} to ${newRole}`
+  });
   return member;
 }
 

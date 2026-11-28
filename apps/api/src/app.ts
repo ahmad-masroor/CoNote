@@ -6,7 +6,9 @@ import morgan from 'morgan';
 import { config, parseAllowedOrigins } from './config/index.js';
 import { authRouter } from './modules/auth/auth.router.js';
 import { blocksRouter, pageBlocksRouter } from './modules/blocks/blocks.router.js';
+import { blockCommentsRouter, commentsRouter } from './modules/comments/comments.router.js';
 import { healthRouter, readinessHandler } from './modules/health/health.router.js';
+import { notificationsRouter } from './modules/notifications/notifications.router.js';
 import { pagesRouter, workspacePagesRouter } from './modules/pages/pages.router.js';
 import { usersRouter } from './modules/users/users.router.js';
 import { workspacesRouter } from './modules/workspaces/workspaces.router.js';
@@ -19,8 +21,12 @@ export function createApp(): Application {
   // Reverse proxy trust (off by default to prevent X-Forwarded-For spoofing).
   app.set('trust proxy', config.TRUST_PROXY);
 
-  // Security headers
-  app.use(helmet());
+  // Security headers per docs/security/SECURITY.md (CSP, X-Frame-Options: DENY, nosniff)
+  app.use(
+    helmet({
+      frameguard: { action: 'deny' }
+    })
+  );
 
   // CORS configuration (single source of truth from config.CLIENT_ORIGIN, exact origin, credentials enabled)
   const allowedOrigins = parseAllowedOrigins(config.CLIENT_ORIGIN);
@@ -34,8 +40,8 @@ export function createApp(): Application {
   );
 
   // Body and cookie parsers
-  app.use(express.json({ limit: '10mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+  app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '1mb' }));
   app.use(cookieParser());
 
   // HTTP request logging (only non-test environments)
@@ -59,7 +65,11 @@ export function createApp(): Application {
   // Mount pageBlocksRouter (per-route auth) before pagesRouter so requireAuth runs once per /pages* request.
   apiV1Router.use('/pages', pageBlocksRouter);
   apiV1Router.use('/pages', pagesRouter);
+  // Mount per-route-auth block subrouters before blocksRouter so requireAuth runs once per /blocks* request.
+  apiV1Router.use('/blocks', blockCommentsRouter);
   apiV1Router.use('/blocks', blocksRouter);
+  apiV1Router.use('/comments', commentsRouter);
+  apiV1Router.use('/notifications', notificationsRouter);
 
   // Mount API v1 router
   app.use('/api/v1', apiV1Router);

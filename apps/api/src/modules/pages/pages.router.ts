@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { createApiRateLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth } from '../../middleware/requireAuth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import { WORKSPACE_PERMISSIONS } from '../permissions/permissions.constants.js';
@@ -23,11 +24,14 @@ import {
 
 export const workspacePagesRouter = Router({ mergeParams: true });
 
+const workspacePagesLimiter = createApiRateLimiter();
+
 // Apply requireAuth per route rather than router-wide so mounting at /workspaces
 // alongside workspacesRouter does not execute requireAuth twice on workspace requests.
 workspacePagesRouter.get(
   '/:wId/pages',
   requireAuth,
+  workspacePagesLimiter,
   validateRequest({ params: WorkspacePagesParamSchema, query: ListPagesQuerySchema }),
   requireWorkspaceMember('wId'),
   listWorkspacePagesHandler
@@ -36,6 +40,7 @@ workspacePagesRouter.get(
 workspacePagesRouter.get(
   '/:wId/page-tree',
   requireAuth,
+  workspacePagesLimiter,
   validateRequest({ params: WorkspacePagesParamSchema }),
   requireWorkspaceMember('wId'),
   getWorkspacePageTreeHandler
@@ -44,6 +49,7 @@ workspacePagesRouter.get(
 workspacePagesRouter.post(
   '/:wId/pages',
   requireAuth,
+  workspacePagesLimiter,
   validateRequest({ params: WorkspacePagesParamSchema, body: CreatePageBodySchema }),
   requireWorkspaceRole(WORKSPACE_PERMISSIONS.EDIT_CONTENT, 'wId'),
   createPageHandler
@@ -51,7 +57,7 @@ workspacePagesRouter.post(
 
 export const pagesRouter = Router();
 
-pagesRouter.use(requireAuth);
+pagesRouter.use(requireAuth, createApiRateLimiter());
 
 pagesRouter.get(
   '/:id',
