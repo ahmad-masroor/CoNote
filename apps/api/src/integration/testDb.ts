@@ -1,0 +1,92 @@
+import mongoose from 'mongoose';
+import { RefreshTokenModel } from '../modules/auth/refreshToken.model.js';
+import { SessionModel } from '../modules/auth/session.model.js';
+import { PageModel } from '../modules/pages/pages.model.js';
+import { UserModel } from '../modules/users/users.model.js';
+import {
+  WorkspaceMembershipModel,
+  WorkspaceModel
+} from '../modules/workspaces/workspaces.model.js';
+
+const DEFAULT_TEST_MONGO_URI = 'mongodb://127.0.0.1:27017/conote_test';
+const FORBIDDEN_DB_NAMES = new Set(['conote_dev', 'conote', 'admin', 'local', 'config']);
+
+export function extractMongoDatabaseName(uri: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(uri);
+  } catch {
+    throw new Error('Invalid MongoDB URI provided for integration tests');
+  }
+
+  if (parsed.protocol !== 'mongodb:' && parsed.protocol !== 'mongodb+srv:') {
+    throw new Error('Integration test URI must use mongodb:// or mongodb+srv://');
+  }
+
+  const dbName = parsed.pathname.replace(/^\/+/, '').split('/')[0] ?? '';
+  return dbName;
+}
+
+export function assertSafeTestMongoUri(uri: string): string {
+  const dbName = extractMongoDatabaseName(uri);
+  if (
+    !dbName ||
+    FORBIDDEN_DB_NAMES.has(dbName.toLowerCase()) ||
+    (!dbName.endsWith('_test') && dbName !== 'conote_test')
+  ) {
+    throw new Error(
+      `Refusing to run integration tests against non-test database "${dbName || '<empty>'}". ` +
+        'Set MONGO_TEST_URI to a dedicated "*_test" database (default: mongodb://127.0.0.1:27017/conote_test).'
+    );
+  }
+  return uri;
+}
+
+export function resolveSafeTestMongoUri(): string {
+  const candidate = process.env.MONGO_TEST_URI?.trim() || DEFAULT_TEST_MONGO_URI;
+  return assertSafeTestMongoUri(candidate);
+}
+
+export async function connectTestDatabase(): Promise<string> {
+  const uri = resolveSafeTestMongoUri();
+  process.env.MONGO_URI = uri;
+
+  const { connectDatabase } = await import('../db/connection.js');
+  await connectDatabase();
+
+  const actualDbName = mongoose.connection.db?.databaseName ?? '';
+  if (!actualDbName || (!actualDbName.endsWith('_test') && actualDbName !== 'conote_test')) {
+    await mongoose.disconnect().catch(() => undefined);
+    throw new Error(`Connected database "${actualDbName}" failed test-database isolation guard`);
+  }
+
+  // Ensure schema-defined unique and TTL indexes exist before assertions run.
+  await Promise.all([
+    UserModel.syncIndexes(),
+    SessionModel.syncIndexes(),
+    RefreshTokenModel.syncIndexes(),
+    WorkspaceModel.syncIndexes(),
+    WorkspaceMembershipModel.syncIndexes(),
+    PageModel.syncIndexes()
+  ]);
+
+  return actualDbName;
+}
+
+export async function clearTestDatabase(): Promise<void> {
+  if (mongoose.connection.readyState !== 1) return;
+
+  await Promise.all([
+    PageModel.deleteMany({}).exec(),
+    WorkspaceMembershipModel.deleteMany({}).exec(),
+    WorkspaceModel.deleteMany({}).exec(),
+    RefreshTokenModel.deleteMany({}).exec(),
+    SessionModel.deleteMany({}).exec(),
+    UserModel.deleteMany({}).exec()
+  ]);
+}
+
+export async function disconnectTestDatabase(): Promise<void> {
+  const { disconnectDatabase } = await import('../db/connection.js');
+  await disconnectDatabase();
+}
