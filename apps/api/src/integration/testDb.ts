@@ -3,6 +3,7 @@ import { RefreshTokenModel } from '../modules/auth/refreshToken.model.js';
 import { SessionModel } from '../modules/auth/session.model.js';
 import { BlockModel } from '../modules/blocks/blocks.model.js';
 import { CommentModel } from '../modules/comments/comments.model.js';
+import { ImportRecordModel } from '../modules/imports/imports.model.js';
 import { NotificationModel } from '../modules/notifications/notifications.model.js';
 import { PageModel } from '../modules/pages/pages.model.js';
 import { ShareLinkModel } from '../modules/sharing/sharing.model.js';
@@ -77,7 +78,8 @@ export async function connectTestDatabase(): Promise<string> {
     CommentModel.syncIndexes(),
     ShareLinkModel.syncIndexes(),
     VersionSnapshotModel.syncIndexes(),
-    NotificationModel.syncIndexes()
+    NotificationModel.syncIndexes(),
+    ImportRecordModel.syncIndexes()
   ]);
 
   return actualDbName;
@@ -87,6 +89,7 @@ export async function clearTestDatabase(): Promise<void> {
   if (mongoose.connection.readyState !== 1) return;
 
   await Promise.all([
+    ImportRecordModel.deleteMany({}).exec(),
     NotificationModel.deleteMany({}).exec(),
     VersionSnapshotModel.deleteMany({}).exec(),
     ShareLinkModel.deleteMany({}).exec(),

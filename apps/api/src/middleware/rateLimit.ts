@@ -82,3 +82,17 @@ export function createApiRateLimiter(options?: RateLimiterOptions): RateLimitReq
     options
   );
 }
+
+export function createImportRateLimiter(options?: RateLimiterOptions): RateLimitRequestHandler {
+  return createRateLimiter(
+    {
+      windowMs: config.IMPORT_RATE_LIMIT_WINDOW_MS,
+      max: config.IMPORT_RATE_LIMIT_MAX_REQUESTS,
+      message: 'Too many import requests, please try again later'
+    },
+    {
+      ...options,
+      keyGenerator: (req: Request) => req.user?.id ?? ipKeyGenerator(req.ip ?? '127.0.0.1')
+    }
+  );
+}
