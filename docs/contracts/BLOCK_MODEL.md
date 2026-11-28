@@ -108,15 +108,15 @@ interface BlockOperation {
   type: BlockOperationType;
   blockId: string;           // Target block ID
   pageId: string;            // Owning page ID
-  workspaceId: string;        // Owning workspace ID
-  expectedVersion: number;   // Version the client expects to mutate
+  workspaceId: string;       // Owning workspace ID
+  expectedVersion: number;   // 0 for insert; current version (>= 1) for update/move/delete
   payload: {
     type?: BlockType;
     content?: string;
     properties?: Record<string, unknown>;
     orderKey?: string;
   };
-  clientId: string;          // Socket client ID
+  clientId?: string;         // Optional Socket client ID (defaults server-side to socket.id)
   timestamp: string;         // ISO-8601
 }
 ```

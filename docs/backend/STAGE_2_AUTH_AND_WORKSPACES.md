@@ -4,7 +4,7 @@ Stage 2 implements user accounts, Argon2id password security, persistent session
 
 ## 1. Shared Contracts (`packages/contracts`)
 
-- [auth.ts](../../packages/contracts/src/auth.ts): `UserSchema`, `UserSummarySchema`, `RegisterRequestSchema`, `LoginRequestSchema`, `RefreshTokenRequestSchema`, `LogoutRequestSchema`, `UpdateProfileRequestSchema`, `AuthResponseDataSchema`, `SessionSchema`, `LogoutAllResponseDataSchema`.
+- [auth.ts](../../packages/contracts/src/auth.ts): `UserSchema`, `UserSummarySchema`, `RegisterRequestSchema`, `LoginRequestSchema`, `UpdateProfileRequestSchema`, `AuthResponseDataSchema`, `SessionSchema`, `LogoutAllResponseDataSchema`.
 - [workspaces.ts](../../packages/contracts/src/workspaces.ts): `WorkspaceRoleEnum` (`owner`, `admin`, `member`, `guest`), `WorkspaceSchema`, `WorkspaceMemberSchema`, `CreateWorkspaceRequestSchema`, `UpdateWorkspaceRequestSchema`, `InviteWorkspaceMemberRequestSchema`, `UpdateWorkspaceMemberRoleRequestSchema`.
 
 ## 2. MongoDB Collections & Indexes

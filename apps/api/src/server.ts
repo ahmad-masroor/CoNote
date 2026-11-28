@@ -1,31 +1,16 @@
 import http from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Server as SocketIOServer } from 'socket.io';
 import { app } from './app.js';
 import { config } from './config/index.js';
 import { connectDatabase, disconnectDatabase } from './db/connection.js';
-import { logger } from './lib/logger.js';
+import { createRealtimeGateway } from './modules/realtime/socket.server.js';
 import { createServerLifecycle } from './server-lifecycle.js';
 
 const httpServer = http.createServer(app);
+const realtimeGateway = createRealtimeGateway(httpServer);
 
-export const io = new SocketIOServer(httpServer, {
-  cors: {
-    origin: config.CLIENT_ORIGIN,
-    methods: ['GET', 'POST'],
-    credentials: true
-  },
-  pingTimeout: 20000,
-  pingInterval: 25000
-});
-
-io.on('connection', (socket) => {
-  logger.info(`Socket connected: ${socket.id}`);
-  socket.on('disconnect', (reason) => {
-    logger.info(`Socket disconnected: ${socket.id} (reason: ${reason})`);
-  });
-});
+export const io = realtimeGateway.io;
 
 function listen(): Promise<void> {
   return new Promise((resolveListen, rejectListen) => {
@@ -54,10 +39,7 @@ const lifecycle = createServerLifecycle({
   connectDatabase,
   disconnectDatabase,
   listen,
-  close: () =>
-    new Promise<void>((resolveClose, rejectClose) =>
-      io.close((error) => (error ? rejectClose(error) : resolveClose()))
-    )
+  close: () => realtimeGateway.close()
 });
 
 export const startServer = lifecycle.start;

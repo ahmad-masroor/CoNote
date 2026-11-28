@@ -10,6 +10,7 @@ import type {
 import { AppError } from '../../middleware/errorHandler.js';
 import { WORKSPACE_PERMISSIONS } from '../permissions/permissions.constants.js';
 import { assertWorkspaceAccess } from '../permissions/permissions.service.js';
+import { getRealtimeBroadcaster } from '../realtime/realtime.broadcaster.js';
 import { WorkspaceModel, type WorkspaceLean } from '../workspaces/workspaces.model.js';
 import { PageModel, toPageDto, type PageLean } from './pages.model.js';
 import type { ListPagesQuery } from './pages.schema.js';
@@ -241,7 +242,12 @@ export async function createPage(
     createdBy: userId
   });
 
-  return toPageDto(created.toObject() as PageLean);
+  const page = toPageDto(created.toObject() as PageLean);
+  getRealtimeBroadcaster().emitWorkspaceEvent(workspaceId, 'server:page_created', {
+    workspaceId,
+    page
+  });
+  return page;
 }
 
 export async function listWorkspacePages(
@@ -411,7 +417,12 @@ export async function updatePageForUser(
     throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
   }
 
-  return toPageDto(updated);
+  const page = toPageDto(updated);
+  getRealtimeBroadcaster().emitWorkspaceEvent(workspaceId, 'server:page_updated', {
+    workspaceId,
+    page
+  });
+  return page;
 }
 
 export async function softDeletePageForUser(
@@ -461,8 +472,20 @@ export async function softDeletePageForUser(
     throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
   }
 
+  const page = toPageDto(deletedPage);
+  const broadcaster = getRealtimeBroadcaster();
+  broadcaster.emitWorkspaceEvent(workspaceId, 'server:page_deleted', {
+    workspaceId,
+    pageId,
+    deletedIds: idsToDelete,
+    deletedCount: idsToDelete.length
+  });
+  for (const deletedId of idsToDelete) {
+    await broadcaster.evictPage(deletedId, workspaceId, 'PAGE_DELETED');
+  }
+
   return {
-    page: toPageDto(deletedPage),
+    page,
     deletedCount: idsToDelete.length
   };
 }
@@ -553,8 +576,15 @@ export async function restorePageForUser(
     throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
   }
 
+  const page = toPageDto(restored);
+  getRealtimeBroadcaster().emitWorkspaceEvent(workspaceId, 'server:page_restored', {
+    workspaceId,
+    page,
+    restoredCount: idsToRestore.length
+  });
+
   return {
-    page: toPageDto(restored),
+    page,
     restoredCount: idsToRestore.length
   };
 }

@@ -12,6 +12,8 @@ import type {
 import { withOptionalTransaction } from '../../db/transaction.js';
 import { logger } from '../../lib/logger.js';
 import { AppError } from '../../middleware/errorHandler.js';
+import { WORKSPACE_ROLE_WEIGHT } from '../permissions/permissions.constants.js';
+import { getRealtimeBroadcaster } from '../realtime/realtime.broadcaster.js';
 import { toUserSummary, UserModel, type UserLean } from '../users/users.model.js';
 import {
   toWorkspaceDto,
@@ -357,7 +359,13 @@ export async function updateWorkspace(
       throw new AppError('Workspace not found', 404, 'WORKSPACE_NOT_FOUND');
     }
 
-    return toWorkspaceDto(updated, actorRole);
+    const workspace = toWorkspaceDto(updated, actorRole);
+    const broadcaster = getRealtimeBroadcaster();
+    broadcaster.emitWorkspaceEvent(workspaceId, 'server:workspace_updated', { workspace });
+    if (input.isArchived === true && !existingWorkspace.isArchived) {
+      await broadcaster.evictWorkspace(workspaceId, 'WORKSPACE_ARCHIVED');
+    }
+    return workspace;
   } catch (error) {
     if (isDuplicateKeyError(error)) {
       throw new AppError('A workspace with this slug already exists', 409, 'WORKSPACE_SLUG_EXISTS');
@@ -382,7 +390,11 @@ export async function archiveWorkspace(
     throw new AppError('Workspace not found', 404, 'WORKSPACE_NOT_FOUND');
   }
 
-  return toWorkspaceDto(updated, actorRole);
+  const workspace = toWorkspaceDto(updated, actorRole);
+  const broadcaster = getRealtimeBroadcaster();
+  broadcaster.emitWorkspaceEvent(workspaceId, 'server:workspace_updated', { workspace });
+  await broadcaster.evictWorkspace(workspaceId, 'WORKSPACE_ARCHIVED');
+  return workspace;
 }
 
 export async function listWorkspaceMembers(
@@ -465,7 +477,15 @@ export async function inviteWorkspaceMember(
       role: input.role
     });
 
-    return toWorkspaceMemberDto(created.toObject() as WorkspaceMembershipLean, toUserSummary(targetUser));
+    const member = toWorkspaceMemberDto(
+      created.toObject() as WorkspaceMembershipLean,
+      toUserSummary(targetUser)
+    );
+    getRealtimeBroadcaster().emitWorkspaceEvent(workspaceId, 'server:workspace_member_added', {
+      workspaceId,
+      member
+    });
+    return member;
   } catch (error) {
     if (isDuplicateKeyError(error)) {
       throw new AppError('User is already a member of this workspace', 409, 'MEMBER_ALREADY_EXISTS');
@@ -539,7 +559,19 @@ export async function updateWorkspaceMemberRole(
   }
 
   const targetUser = await UserModel.findById(targetUserId).lean<UserLean>().exec();
-  return toWorkspaceMemberDto(updated, targetUser ? toUserSummary(targetUser) : undefined);
+  const member = toWorkspaceMemberDto(updated, targetUser ? toUserSummary(targetUser) : undefined);
+  const broadcaster = getRealtimeBroadcaster();
+  broadcaster.emitWorkspaceEvent(workspaceId, 'server:workspace_member_updated', {
+    workspaceId,
+    member
+  });
+  if (WORKSPACE_ROLE_WEIGHT[newRole] < WORKSPACE_ROLE_WEIGHT[targetMembership.role]) {
+    await broadcaster.evictWorkspaceUser(workspaceId, targetUserId, 'ROLE_REVOKED');
+  }
+  if (newRole === 'owner' && targetUserId !== actorId) {
+    await broadcaster.evictWorkspaceUser(workspaceId, actorId, 'ROLE_REVOKED');
+  }
+  return member;
 }
 
 export async function removeWorkspaceMember(
@@ -588,6 +620,13 @@ export async function removeWorkspaceMember(
   await assertWorkspaceNotArchived(workspaceId, 'remove members');
 
   await WorkspaceMembershipModel.deleteOne({ _id: targetMembership._id }).exec();
+
+  const broadcaster = getRealtimeBroadcaster();
+  broadcaster.emitWorkspaceEvent(workspaceId, 'server:workspace_member_removed', {
+    workspaceId,
+    userId: targetUserId
+  });
+  await broadcaster.evictWorkspaceUser(workspaceId, targetUserId, 'REMOVED_FROM_WORKSPACE');
 
   return {
     removed: true,

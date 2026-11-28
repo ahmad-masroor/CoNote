@@ -1,8 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import type { Block } from '@conote/contracts';
 import { AppError } from '../../middleware/errorHandler.js';
 import { WORKSPACE_PERMISSIONS } from '../permissions/permissions.constants.js';
 import { assertPageAccess } from '../permissions/permissions.service.js';
+import { getRealtimeBroadcaster } from '../realtime/realtime.broadcaster.js';
 import { BlockModel, toBlockDto, type BlockLean } from './blocks.model.js';
+
+export interface BlockMutationRealtimeOptions {
+  emitRealtime?: boolean;
+  opId?: string;
+}
 import type { CreateBlockBody, MoveBlockBody, UpdateBlockBody } from './blocks.schema.js';
 import {
   generateOrderKeyBetween,
@@ -212,7 +219,8 @@ export async function listPageBlocks(pageId: string, userId: string): Promise<Bl
 export async function createBlock(
   pageId: string,
   userId: string,
-  input: CreateBlockBody
+  input: CreateBlockBody,
+  options?: BlockMutationRealtimeOptions
 ): Promise<Block> {
   const { page } = await assertPageAccess(pageId, userId, WORKSPACE_PERMISSIONS.EDIT_CONTENT, {
     requireActiveWorkspace: true,
@@ -243,7 +251,18 @@ export async function createBlock(
       updatedBy: userId
     });
 
-    return toBlockDto(created.toObject() as BlockLean);
+    const block = toBlockDto(created.toObject() as BlockLean);
+    if (options?.emitRealtime !== false) {
+      getRealtimeBroadcaster().emitBlockApplied({
+        pageId,
+        opId: options?.opId ?? `rest:${randomUUID()}`,
+        block,
+        appliedVersion: block.version,
+        actorId: userId,
+        opType: 'insert'
+      });
+    }
+    return block;
   } catch (error) {
     if (isDuplicateKeyError(error)) {
       throw new AppError('A block with this ID already exists', 409, 'BLOCK_ALREADY_EXISTS');
@@ -255,7 +274,8 @@ export async function createBlock(
 export async function updateBlock(
   blockId: string,
   userId: string,
-  input: UpdateBlockBody
+  input: UpdateBlockBody,
+  options?: BlockMutationRealtimeOptions
 ): Promise<Block> {
   const existing = await BlockModel.findById(blockId).lean<BlockLean>().exec();
   if (!existing) {
@@ -317,13 +337,25 @@ export async function updateBlock(
     throwVersionConflict(current, input.expectedVersion);
   }
 
-  return toBlockDto(updated);
+  const block = toBlockDto(updated);
+  if (options?.emitRealtime !== false) {
+    getRealtimeBroadcaster().emitBlockApplied({
+      pageId,
+      opId: options?.opId ?? `rest:${randomUUID()}`,
+      block,
+      appliedVersion: block.version,
+      actorId: userId,
+      opType: 'update'
+    });
+  }
+  return block;
 }
 
 export async function moveBlock(
   blockId: string,
   userId: string,
-  input: MoveBlockBody
+  input: MoveBlockBody,
+  options?: BlockMutationRealtimeOptions
 ): Promise<Block> {
   const existing = await BlockModel.findById(blockId).lean<BlockLean>().exec();
   if (!existing) {
@@ -389,14 +421,26 @@ export async function moveBlock(
     throwVersionConflict(current, input.expectedVersion);
   }
 
-  return toBlockDto(updated);
+  const block = toBlockDto(updated);
+  if (options?.emitRealtime !== false) {
+    getRealtimeBroadcaster().emitBlockApplied({
+      pageId,
+      opId: options?.opId ?? `rest:${randomUUID()}`,
+      block,
+      appliedVersion: block.version,
+      actorId: userId,
+      opType: 'move'
+    });
+  }
+  return block;
 }
 
-export async function softDeleteBlock(
+export async function softDeleteBlockWithSnapshot(
   blockId: string,
   userId: string,
-  expectedVersion: number
-): Promise<{ deleted: true; id: string; version: number }> {
+  expectedVersion: number,
+  options?: BlockMutationRealtimeOptions
+): Promise<{ deleted: true; id: string; version: number; block: Block }> {
   const existing = await BlockModel.findById(blockId).lean<BlockLean>().exec();
   if (!existing) {
     throw new AppError('Block not found', 404, 'BLOCK_NOT_FOUND');
@@ -441,9 +485,36 @@ export async function softDeleteBlock(
     throwVersionConflict(current, expectedVersion);
   }
 
+  const block = toBlockDto(updated);
+  if (options?.emitRealtime !== false) {
+    getRealtimeBroadcaster().emitBlockApplied({
+      pageId,
+      opId: options?.opId ?? `rest:${randomUUID()}`,
+      block,
+      appliedVersion: block.version,
+      actorId: userId,
+      opType: 'delete'
+    });
+  }
+
   return {
     deleted: true,
     id: blockId,
-    version: updated.version
+    version: updated.version,
+    block
+  };
+}
+
+export async function softDeleteBlock(
+  blockId: string,
+  userId: string,
+  expectedVersion: number,
+  options?: BlockMutationRealtimeOptions
+): Promise<{ deleted: true; id: string; version: number }> {
+  const result = await softDeleteBlockWithSnapshot(blockId, userId, expectedVersion, options);
+  return {
+    deleted: true,
+    id: result.id,
+    version: result.version
   };
 }

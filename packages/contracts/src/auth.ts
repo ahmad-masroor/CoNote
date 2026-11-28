@@ -48,22 +48,6 @@ export const LoginRequestSchema = z
 
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 
-export const RefreshTokenRequestSchema = z
-  .object({
-    refreshToken: z.string().trim().min(1).optional()
-  })
-  .strict();
-
-export type RefreshTokenRequest = z.infer<typeof RefreshTokenRequestSchema>;
-
-export const LogoutRequestSchema = z
-  .object({
-    refreshToken: z.string().trim().min(1).optional()
-  })
-  .strict();
-
-export type LogoutRequest = z.infer<typeof LogoutRequestSchema>;
-
 export const UpdateProfileRequestSchema = z
   .object({
     fullName: z

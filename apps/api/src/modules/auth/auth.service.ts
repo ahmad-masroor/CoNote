@@ -19,6 +19,7 @@ import {
   verifyPassword
 } from '../../lib/crypto.js';
 import { AppError } from '../../middleware/errorHandler.js';
+import { getRealtimeBroadcaster } from '../realtime/realtime.broadcaster.js';
 import { toPublicUser, UserModel, type UserLean } from '../users/users.model.js';
 import { RefreshTokenModel } from './refreshToken.model.js';
 import { SessionModel, toSessionDto, type SessionLean } from './session.model.js';
@@ -198,6 +199,10 @@ export async function refreshAuthSession(
   if (existing.revokedAt !== null) {
     // Reuse of an already rotated/revoked token revokes the entire token family and session.
     await revokeSessionAndFamily(existing.sessionId, existing.familyId, 'token_reuse', now);
+    await getRealtimeBroadcaster().disconnectSession(
+      String(existing.sessionId),
+      'REFRESH_TOKEN_REUSED'
+    );
     throw new AppError('Refresh token has been revoked', 401, 'REFRESH_TOKEN_REUSED');
   }
 
@@ -244,6 +249,10 @@ export async function refreshAuthSession(
         { $set: { revokedAt: now } },
         txOpts
       ).exec();
+      await getRealtimeBroadcaster().disconnectSession(
+        String(existing.sessionId),
+        'REFRESH_TOKEN_REUSED'
+      );
       throw new AppError('Refresh token has been revoked', 401, 'REFRESH_TOKEN_REUSED');
     }
 
@@ -300,6 +309,7 @@ export async function logoutSession(options: {
     const tokenRecord = await RefreshTokenModel.findOne({ tokenHash }).exec();
     if (tokenRecord) {
       await revokeSessionAndFamily(tokenRecord.sessionId, tokenRecord.familyId, 'logout', now);
+      await getRealtimeBroadcaster().disconnectSession(String(tokenRecord.sessionId), 'LOGOUT');
       return { loggedOut: true };
     }
   }
@@ -318,6 +328,7 @@ export async function logoutSession(options: {
         opts
       ).exec();
     });
+    await getRealtimeBroadcaster().disconnectSession(options.sessionId, 'LOGOUT');
   }
 
   return { loggedOut: true };
@@ -342,6 +353,8 @@ export async function logoutAllSessions(userId: string): Promise<LogoutAllRespon
 
     return sessionRes.modifiedCount ?? 0;
   });
+
+  await getRealtimeBroadcaster().disconnectUser(userId, 'LOGOUT_ALL');
 
   return {
     loggedOut: true,
@@ -379,6 +392,7 @@ export async function revokeUserSession(
 
   if (existing.revokedAt === null) {
     await revokeSessionAndFamily(existing._id, existing.familyId, 'user_revoked', new Date());
+    await getRealtimeBroadcaster().disconnectSession(String(existing._id), 'SESSION_REVOKED');
   }
 
   return {
