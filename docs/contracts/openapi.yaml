@@ -713,6 +713,361 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
 
+  /api/v1/blocks/{id}/comments:
+    get:
+      summary: List comments for a block
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Ordered list of block comments
+    post:
+      summary: Add a comment to a block
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '201':
+          description: Comment created and notifications dispatched
+
+  /api/v1/comments/{id}:
+    patch:
+      summary: Edit comment content (author) or toggle resolved state
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  type: string
+                  maxLength: 2000
+                isResolved:
+                  type: boolean
+      responses:
+        '200':
+          description: Comment updated
+    delete:
+      summary: Delete comment (author or admin/owner)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Comment deleted
+
+  /api/v1/pages/{id}/share-links:
+    get:
+      summary: List active share links for a page (owner/admin only)
+      description: Requires `MANAGE_SETTINGS` workspace permission (`owner` or `admin`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Active share links
+    post:
+      summary: Create a page share link (owner/admin only)
+      description: Requires `MANAGE_SETTINGS` workspace permission (`owner` or `admin`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                permission:
+                  type: string
+                  enum: [view, comment, edit]
+                isPublic:
+                  type: boolean
+                expiresAt:
+                  type: string
+                  format: date-time
+                  nullable: true
+      responses:
+        '201':
+          description: Share link created
+
+  /api/v1/share-links/{token}:
+    get:
+      summary: Retrieve shared page via token (strictly read-only)
+      description: Public share links (`isPublic: true`) allow anonymous READ-ONLY retrieval. Private links require Bearer auth and workspace membership. Comments, block edits, and Socket.IO writes always require authenticated workspace membership.
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Shared page metadata and blocks returned (read-only)
+        '401':
+          description: Private share link requested without authentication
+        '410':
+          description: Share link expired (`SHARE_LINK_EXPIRED`)
+
+  /api/v1/share-links/{id}:
+    delete:
+      summary: Revoke a share link (owner/admin only)
+      description: Requires `MANAGE_SETTINGS` workspace permission (`owner` or `admin`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Share link revoked
+
+  /api/v1/pages/{id}/versions:
+    get:
+      summary: List snapshot history for a page
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated snapshot summaries
+    post:
+      summary: Create a manual version snapshot for a page
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  nullable: true
+      responses:
+        '201':
+          description: Snapshot created
+
+  /api/v1/versions/{id}:
+    get:
+      summary: Retrieve version snapshot details and blocks
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Snapshot detail returned
+
+  /api/v1/pages/{id}/versions/{vId}/restore:
+    post:
+      summary: Restore page blocks to target version snapshot
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: vId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Page blocks restored to snapshot
+
+  /api/v1/workspaces/{id}/search:
+    get:
+      summary: Search workspace page titles and active blocks
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [all, pages, blocks]
+      responses:
+        '200':
+          description: Paginated search results
+
+  /api/v1/pages/{id}/import-ai-chat:
+    post:
+      summary: Import ChatGPT, Claude, or Gemini JSON transcript into page blocks
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Transcript imported into sanitized blocks
+        '413':
+          description: Payload exceeds MAX_IMPORT_FILE_SIZE_BYTES (`PAYLOAD_TOO_LARGE`)
+
+  /api/v1/pages/{id}/import-markdown:
+    post:
+      summary: Import Markdown content into page blocks
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Markdown imported into sanitized blocks
+        '413':
+          description: Payload exceeds MAX_IMPORT_FILE_SIZE_BYTES (`PAYLOAD_TOO_LARGE`)
+
+  /api/v1/pages/{id}/export:
+    get:
+      summary: Export page and active blocks as sanitized Markdown or JSON
+      description: Read-only export (`VIEW_WORKSPACE`). Sanitizes title and block content before serialization.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [markdown, json]
+            default: json
+      responses:
+        '200':
+          description: Exported page as text/markdown or JSON envelope `{ page, blocks }`
+          content:
+            text/markdown:
+              schema:
+                type: string
+            application/json:
+              schema:
+                type: object
+
+  /api/v1/notifications:
+    get:
+      summary: List notifications for the authenticated user
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Paginated notifications list with unreadCount metadata
+
+  /api/v1/notifications/{id}/read:
+    patch:
+      summary: Mark single notification as read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Notification marked as read
+
+  /api/v1/notifications/read-all:
+    post:
+      summary: Mark all user notifications as read
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: All notifications marked as read
+
 components:
   securitySchemes:
     bearerAuth:

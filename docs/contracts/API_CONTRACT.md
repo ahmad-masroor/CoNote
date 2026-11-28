@@ -97,31 +97,32 @@
 - `POST /api/v1/blocks/:id/move`: Update block position (`expectedVersion` plus `orderKey` or `afterBlockId`/`beforeBlockId`; returns `409 VERSION_CONFLICT` on mismatch).
 
 ### 2.6 Discussions & Comments
-- `GET /api/v1/blocks/:id/comments`: Fetch discussion thread for a block.
-- `POST /api/v1/blocks/:id/comments`: Add comment to block (`content`).
-- `PATCH /api/v1/comments/:id`: Edit comment or toggle `isResolved`.
-- `DELETE /api/v1/comments/:id`: Delete comment message.
+- `GET /api/v1/blocks/:id/comments`: Fetch discussion thread for a block sorted chronologically (with populated `author` summary).
+- `POST /api/v1/blocks/:id/comments`: Add comment to block (`{ content }`, max 2000 chars); dispatches `mention` / `comment` notifications and emits `server:comment_created` to `page:<pageId>`.
+- `PATCH /api/v1/comments/:id`: Edit comment text (`content`, author only) and/or toggle `isResolved` (`member+`); emits `server:comment_updated`.
+- `DELETE /api/v1/comments/:id`: Delete comment message (author or `admin`/`owner`); emits `server:comment_deleted`.
 
 ### 2.7 Sharing & Access Links
-- `POST /api/v1/pages/:id/share-links`: Generate share link (`permission: 'view' | 'comment' | 'edit'`, `expiresAt`).
-- `GET /api/v1/pages/:id/share-links`: List active share links for page.
-- `GET /api/v1/share-links/:token`: Retrieve page through public share token.
-- `DELETE /api/v1/share-links/:id`: Revoke share link.
+- `POST /api/v1/pages/:id/share-links`: Generate share link (`{ permission: 'view' | 'comment' | 'edit', isPublic?, expiresAt? }`, `admin`/`owner`).
+- `GET /api/v1/pages/:id/share-links`: List active (non-expired) share links for a page (`admin`/`owner`).
+- `GET /api/v1/share-links/:token`: Retrieve `{ share, page, blocks }` via share token (allows anonymous access when `isPublic: true`; requires Bearer JWT + workspace membership when `isPublic: false`; returns `410 SHARE_LINK_EXPIRED` when expired).
+- `DELETE /api/v1/share-links/:id`: Revoke share link (`admin`/`owner`).
 
 ### 2.8 Version Snapshots & Restoration
-- `GET /api/v1/pages/:id/versions`: List snapshot history for a page.
-- `POST /api/v1/pages/:id/versions`: Create manual snapshot (`title`).
-- `GET /api/v1/versions/:id`: Retrieve snapshot details and serialized block data.
-- `POST /api/v1/pages/:id/versions/:vId/restore`: Rollback page blocks to target snapshot.
+- `GET /api/v1/pages/:id/versions`: List paginated snapshot metadata history (`?page=1&limit=20`).
+- `POST /api/v1/pages/:id/versions`: Create manual snapshot (`{ title? }`) of active blocks in `version_snapshots`.
+- `GET /api/v1/versions/:id`: Retrieve snapshot metadata and serialized `blocksData` array.
+- `POST /api/v1/pages/:id/versions/:vId/restore`: Restore page blocks to target snapshot (`member+`, incrementing existing block versions, recreating missing blocks, soft-deleting removed blocks, and broadcasting `server:block_applied` + `server:version_restored`).
 
 ### 2.9 Search & Discovery
-- `GET /api/v1/workspaces/:id/search?q=:query`: Full-text search across titles and block content.
+- `GET /api/v1/workspaces/:id/search?q=:query`: Search non-deleted page titles and active block content within workspace `:id` (`?q=...&type=all|pages|blocks&page=1&limit=20`).
 
 ### 2.10 AI & File Imports
-- `POST /api/v1/pages/:id/import-ai-chat`: Import ChatGPT / Claude / Gemini JSON export.
-- `POST /api/v1/pages/:id/import-markdown`: Import `.md` file content into page blocks.
+- Body limits: Global JSON/urlencoded bodies are capped at `1 MB`; import routes allow up to `5 MB` (`MAX_IMPORT_FILE_SIZE_BYTES`) and return `413 PAYLOAD_TOO_LARGE` when exceeded.
+- `POST /api/v1/pages/:id/import-ai-chat`: Import ChatGPT, Claude, or Gemini JSON export (`multipart/form-data`, raw JSON export, or `{ sourceType?, fileName?, data }`), converting turns into sanitized `callout` and Markdown blocks (`400 INVALID_IMPORT_PAYLOAD` on prototype-pollution keys/excessive depth, `400 INVALID_IMPORT_FORMAT` on unrecognized exports).
+- `POST /api/v1/pages/:id/import-markdown`: Import `.md` content (`multipart/form-data`, `text/markdown`, `text/plain`, or JSON `{ content | markdown, fileName? }`) into sanitized CoNote blocks.
 
 ### 2.11 Notifications
-- `GET /api/v1/notifications`: List current user notifications (`page`, `limit`).
+- `GET /api/v1/notifications`: List current user notifications (`?page=1&limit=20&unreadOnly=true|false`, `meta.unreadCount` included).
 - `PATCH /api/v1/notifications/:id/read`: Mark single notification as read.
-- `POST /api/v1/notifications/read-all`: Mark all notifications as read.
+- `POST /api/v1/notifications/read-all`: Mark all unread notifications for the user as read.
