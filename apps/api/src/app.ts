@@ -12,6 +12,7 @@ import { notificationsRouter } from './modules/notifications/notifications.route
 import { pagesRouter, workspacePagesRouter } from './modules/pages/pages.router.js';
 import { pageShareLinksRouter, shareLinksRouter } from './modules/sharing/sharing.router.js';
 import { usersRouter } from './modules/users/users.router.js';
+import { pageVersionsRouter, versionsRouter } from './modules/versions/versions.router.js';
 import { workspacesRouter } from './modules/workspaces/workspaces.router.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { notFoundHandler } from './middleware/notFound.js';
@@ -66,12 +67,14 @@ export function createApp(): Application {
   // Mount per-route-auth page subrouters before pagesRouter so requireAuth runs once per /pages* request.
   apiV1Router.use('/pages', pageBlocksRouter);
   apiV1Router.use('/pages', pageShareLinksRouter);
+  apiV1Router.use('/pages', pageVersionsRouter);
   apiV1Router.use('/pages', pagesRouter);
   // Mount per-route-auth block subrouters before blocksRouter so requireAuth runs once per /blocks* request.
   apiV1Router.use('/blocks', blockCommentsRouter);
   apiV1Router.use('/blocks', blocksRouter);
   apiV1Router.use('/comments', commentsRouter);
   apiV1Router.use('/share-links', shareLinksRouter);
+  apiV1Router.use('/versions', versionsRouter);
   apiV1Router.use('/notifications', notificationsRouter);
 
   // Mount API v1 router

@@ -1,11 +1,6 @@
 # Versions Module (`apps/api/src/modules/versions`)
 
-## Responsibilities
-- Periodic and manual page snapshot creation.
-- Version history listing with change summaries, timestamps, and editor attribution.
-- Snapshot preview and full page restoration to previous revisions.
-
-## Planned Structure
-- `versions.router.ts`: REST routes (`GET /pages/:id/versions`, `GET /versions/:id`, `POST /pages/:id/versions/restore`).
-- `versions.service.ts`: Snapshotting block arrays, compression, and atomic rollback procedures.
-- `versions.model.ts`: MongoDB schema/interface for `PageVersionSnapshot`.
+- `versions.model.ts`: `VersionSnapshotModel` (`version_snapshots` collection: `pageId`, `workspaceId`, `versionNumber`, `title`, `blocksData`, `createdBy`).
+- `versions.schema.ts`: Zod schemas for snapshot creation, listing, detail lookup, and rollback.
+- `versions.service.ts`: Monotonic snapshot capture, block restoration incrementing versions cleanly, and Socket.IO broadcasts (`server:version_restored` + `server:block_applied`).
+- `versions.controller.ts` & `versions.router.ts`: `GET/POST /api/v1/pages/:id/versions`, `GET /api/v1/versions/:id`, `POST /api/v1/pages/:id/versions/:vId/restore`.
