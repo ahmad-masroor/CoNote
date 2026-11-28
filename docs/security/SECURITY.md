@@ -57,7 +57,7 @@ Security in CoNote is designed defensively from the foundation. As a multi-tenan
 - Before joining a `page:<id>` room, the server checks the authenticated user's workspace membership and page permissions against the database.
 
 ### 4.3 Active Revocation
-- When a user is removed from a workspace or their role is demoted, the server emits a `server:permission_revoked` event and immediately evicts their socket connections from all relevant workspace and page rooms.
+- When a user is removed from a workspace, their role is demoted, a workspace is archived, or an active page is deleted, the server emits a `server:permission_revoked` event (`REMOVED_FROM_WORKSPACE`, `ROLE_REVOKED`, `WORKSPACE_ARCHIVED`, or `PAGE_DELETED`) and immediately evicts affected socket connections from relevant workspace and page rooms.
 
 ---
 
