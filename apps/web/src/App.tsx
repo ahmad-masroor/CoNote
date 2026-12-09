@@ -4,7 +4,7 @@ import type { PageTreeNode, UserSummary, Workspace } from '@conote/contracts';
 import Editor from './Editor';
 
 const go = p => { location.hash = p; };
-const ago = d => { const m = Math.round((Date.now() - new Date(d)) / 6e4); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+const ago = d => { const m = Math.round((Date.now() - new Date(d).getTime()) / 6e4); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
 type Flat = PageTreeNode & { trail: string[] };
 const flat = (t: PageTreeNode[], trail: string[] = []): Flat[] => t.flatMap(n => [{ ...n, trail }, ...flat(n.children || [], [...trail, n.title])]);
 const initials = s => s.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
@@ -83,7 +83,7 @@ function Search({ ws, close }) {
 }
 
 function Dashboard({ tree, newPage }) {
-  const pages = flat(tree).sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)).slice(0, 8);
+  const pages = flat(tree).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()).slice(0, 8);
   return (
     <section className="dash">
       <p className="eyebrow">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
