@@ -45,6 +45,10 @@ kbd{font:11px var(--mono);opacity:.6}
 .rowhead{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid var(--ink);padding-bottom:10px;margin-top:40px}.rowhead h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;margin:0}
 .recent{list-style:none;margin:0;padding:0}.recent a{display:flex;align-items:center;gap:14px;padding:14px 0;border-bottom:1px solid var(--line)}.recent a:hover b{text-decoration:underline}
 .recent b{flex:1}.recent time{color:var(--mute);font-size:13px}
+.member-form{max-width:470px}.member-form h2,.member-form p{margin:0}.member-form .btn{justify-self:start}
+.member-list{list-style:none;margin:0;padding:0}.member-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.member-list li div{display:grid;min-width:0;overflow-wrap:anywhere}.member-list li div span{color:var(--mute);font-size:13px}
+.member-role{background:var(--paper2);padding:2px 8px;font-size:12px;text-transform:capitalize}
 .chip{display:grid;place-items:center;width:34px;height:34px;font-family:var(--serif);font-weight:500;font-size:18px}
 .banner{display:flex;justify-content:space-between;align-items:center;background:var(--orange);color:#fff;padding:20px 24px;margin-top:40px;font-family:var(--serif);font-style:italic;font-size:20px}
 .banner b{font:600 13px var(--sans);background:var(--ink);color:var(--lime);padding:9px 16px}

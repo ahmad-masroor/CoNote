@@ -3,6 +3,7 @@ import { api, refresh, setSession, onAuthLost, connectSocket, closeSocket } from
 import type { Page, PageTreeNode, ServerPermissionRevoked, UserSummary, Workspace } from '@conote/contracts';
 import type { Socket } from 'socket.io-client';
 import Editor from './Editor';
+import Members from './Members';
 
 const go = p => { location.hash = p; };
 const ago = d => { const m = Math.round((Date.now() - new Date(d).getTime()) / 6e4); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
@@ -318,7 +319,11 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
           {workspaceError && <p className="err" role="alert">{workspaceError}</p>}
         </div>
         <button className="find" disabled={!ws} onClick={() => setFind(true)}>Search <kbd>Ctrl K</kbd></button>
-        <nav><a className={route === '/' ? 'on' : ''} href="#/">Overview</a>{canEdit && <a className={route === '/import' ? 'on' : ''} href="#/import">Chat import</a>}</nav>
+        <nav>
+          <a className={route === '/' ? 'on' : ''} href="#/">Overview</a>
+          {ws && <a className={route === '/members' ? 'on' : ''} href="#/members">Members</a>}
+          {canEdit && <a className={route === '/import' ? 'on' : ''} href="#/import">Chat import</a>}
+        </nav>
         <div className="sec"><span>Pages</span>{canEdit && <button onClick={() => newPage(null)} title="New page" aria-label="Add page">+</button>}</div>
         <div className="tree">
           {tree.map(n => <Node key={n.id} n={n} depth={0} active={pageId} {...{ closed, toggle }} add={canEdit ? newPage : undefined} />)}
@@ -337,6 +342,7 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
             : <div className="doc">{linkedPage
               ? <><p role="alert">{linkedPage.error || 'This page is no longer available in your workspaces.'}</p><button className="btn ghost" onClick={() => retryPage(n => n + 1)}>Retry page</button></>
               : <p className="empty" role="status">Opening page...</p>}</div>
+          : route === '/members' ? <Members key={ws.id} workspace={ws} />
           : route === '/import' && !canEdit ? <p className="dash empty">This workspace is read-only.</p>
           : !currentTree?.pages ? <p className="dash empty" role="status">{currentTree?.error || 'Loading pages...'}</p>
           : route === '/import' ? <Import tree={tree} />
