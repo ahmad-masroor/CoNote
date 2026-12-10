@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { api, refresh, setSession, onAuthLost, connectSocket, closeSocket } from './api';
 import type { PageTreeNode, UserSummary, Workspace } from '@conote/contracts';
+import type { Socket } from 'socket.io-client';
 import Editor from './Editor';
 
 const go = p => { location.hash = p; };
@@ -177,7 +178,14 @@ export default function App() {
   const [closed, setClosed] = useState<Set<string>>(new Set()), [find, setFind] = useState(false), [nav, setNav] = useState(false), [toast, setToast] = useState('');
   const dirty = useRef(false);
   const route = useHash(dirty);
-  useEffect(() => { onAuthLost(() => { closeSocket(); setUser(null); }); refresh().then(d => setUser(d?.user ?? null)); }, []);
+  const [socket, setSocket] = useState<Socket | null>(null);
+  const endSession = () => { closeSocket(); setSession(null); setSocket(null); setUser(null); setWs(null); setTree([]); };
+  useEffect(() => { onAuthLost(endSession); refresh().then(d => setUser(d?.user ?? null)); }, []);
+  useEffect(() => {
+    if (!user) return;
+    setSocket(connectSocket());
+    return closeSocket;
+  }, [user]);
   useEffect(() => {
     if (!user) return;
     (async () => {
@@ -188,14 +196,13 @@ export default function App() {
   }, [user]);
   const load = useCallback(() => ws && api.get(`/workspaces/${ws.id}/page-tree`).then(setTree).catch(() => {}), [ws]);
   useEffect(() => {
-    if (!ws) return;
+    if (!ws || !socket) return;
     load();
-    const s = connectSocket();
-    const join = () => s.emit('client:join_workspace', { workspaceId: ws.id });
+    const join = () => socket.emit('client:join_workspace', { workspaceId: ws.id }, (result: { ok: boolean }) => { if (result.ok) void load(); });
     const ev = ['created', 'updated', 'deleted', 'restored'].map(x => `server:page_${x}`);
-    s.on('connect', join); ev.forEach(x => s.on(x, load)); if (s.connected) join();
-    return () => { s.off('connect', join); ev.forEach(x => s.off(x, load)); };
-  }, [ws, load]);
+    socket.on('connect', join); ev.forEach(x => socket.on(x, load)); if (socket.connected) join();
+    return () => { socket.off('connect', join); ev.forEach(x => socket.off(x, load)); };
+  }, [ws, socket, load]);
   useEffect(() => {
     const k = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setFind(true); } };
     addEventListener('keydown', k); return () => removeEventListener('keydown', k);
@@ -207,7 +214,7 @@ export default function App() {
     try { const p = await api.post(`/workspaces/${ws.id}/pages`, { title: 'Untitled', parentPageId: parent || null }); await load(); go(`/p/${p.id}`); }
     catch (e) { setToast(e.message); }
   };
-  const logout = async () => { if (!confirmLeave(dirty)) return; try { await api.post('/auth/logout'); } catch {} closeSocket(); setSession(null); setUser(null); setWs(null); setTree([]); };
+  const logout = async () => { if (!confirmLeave(dirty)) return; try { await api.post('/auth/logout'); } catch {} endSession(); };
 
   if (user === undefined) return <div className="splash">Opening CoNote…</div>;
   if (!user) return <Auth onAuth={setUser} />;
@@ -224,8 +231,8 @@ export default function App() {
       </aside>
       <main className="main" onClick={() => nav && setNav(false)}>
         <button className="burger" onClick={e => { e.stopPropagation(); setNav(!nav); }} aria-label="Menu">☰</button>
-        {!ws ? <p className="empty">Loading workspace…</p>
-          : page ? <Editor key={page} pageId={page} ws={ws} user={user} go={go} dirty={dirty} />
+        {!ws || !socket ? <p className="empty">Loading workspace…</p>
+          : page ? <Editor key={`${ws.id}:${page}`} pageId={page} ws={ws} user={user} go={go} dirty={dirty} socket={socket} />
           : route === '/import' ? <Import tree={tree} />
           : <Dashboard tree={tree} newPage={newPage} />}
       </main>

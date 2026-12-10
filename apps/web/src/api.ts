@@ -29,9 +29,22 @@ const send = (method: string) => <T = any>(path: string, body?: unknown): Promis
 export const api = { get: <T = any>(p: string): Promise<T> => call(p).then(j => j.data), post: send('POST'), patch: send('PATCH'), del: send('DELETE') };
 export function connectSocket() {
   if (socket) return socket;
-  socket = io(ORIGIN, { auth: cb => cb({ token }), withCredentials: true });
-  socket.on('server:error', async e => { if (e?.code === 'TOKEN_EXPIRED' && (await refresh())) socket.disconnect().connect(); });
-  return socket;
+  const client = io(ORIGIN, { auth: cb => cb({ token }), withCredentials: true });
+  socket = client;
+  let refreshedHandshake = false;
+  const reconnect = async () => {
+    const session = await refresh();
+    if (socket !== client) return;
+    if (session) client.disconnect().connect();
+    else lost();
+  };
+  client.on('server:error', e => { if (e?.code === 'TOKEN_EXPIRED') void reconnect(); });
+  client.on('connect', () => { refreshedHandshake = false; });
+  client.on('connect_error', error => {
+    if (error.message !== 'Unauthorized' || refreshedHandshake) return;
+    refreshedHandshake = true;
+    void reconnect();
+  });
+  return client;
 }
-export const getSocket = () => socket;
 export function closeSocket() { socket?.disconnect(); socket = null; }

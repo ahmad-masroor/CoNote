@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
-import type { Block as BlockT, Page, UserPresence, UserSummary, Workspace } from '@conote/contracts';
-import { api, getSocket } from './api';
+import type { Block as BlockT, BlockOperationType, Page, ServerPermissionRevoked, UserPresence, UserSummary, Workspace } from '@conote/contracts';
+import type { Socket } from 'socket.io-client';
+import { api } from './api';
 import { blockSaveStatus, blockWithDraft, createBlockDrafts, type BlockDraft } from './blockDrafts';
+import { createPageBlocks } from './pageBlocks';
 
 const TYPES: [BlockT['type'], string][] = [['paragraph', 'Text'], ['heading_1', 'Heading 1'], ['heading_2', 'Heading 2'], ['heading_3', 'Heading 3'], ['bullet_list', 'Bulleted list'], ['numbered_list', 'Numbered list'], ['checklist', 'To-do'], ['code_block', 'Code'], ['quote', 'Quote'], ['callout', 'Callout'], ['divider', 'Divider']];
 const LISTY = ['bullet_list', 'numbered_list', 'checklist'];
@@ -28,30 +30,22 @@ function Block({ b, n, ro, here, onInput, onKey, onFocus, onCheck, onGone }) {
   );
 }
 
-export default function Editor({ pageId, ws, user, go, dirty }: {
-  pageId: string; ws: Workspace; user: UserSummary; go: (p: string) => void; dirty: MutableRefObject<boolean>;
+export default function Editor({ pageId, ws, user, go, dirty, socket }: {
+  pageId: string; ws: Workspace; user: UserSummary; go: (p: string) => void; dirty: MutableRefObject<boolean>; socket: Socket;
 }) {
   const [page, setPage] = useState<Page | null>(null), [blocks, setBlocks] = useState<BlockT[]>([]), [people, setPeople] = useState<UserPresence[]>([]);
-  const [menu, setMenu] = useState<{ id: string; q: string; i: number } | null>(null), [note, setNote] = useState(''), [live, setLive] = useState(false);
+  const [menu, setMenu] = useState<{ id: string; q: string; i: number } | null>(null), [note, setNote] = useState('');
+  const [live, setLive] = useState<'Offline' | 'Joining...' | 'Live'>('Offline');
+  const [loadError, setLoadError] = useState(''), [loadAttempt, retryLoad] = useState(0);
   const [drafts, setDrafts] = useState<ReadonlyMap<string, BlockDraft>>(new Map());
-  const versions = useRef(new Map<string, number>()), deleted = useRef(new Set<string>()), focus = useRef<string | null>(null);
+  const [known] = useState(() => createPageBlocks(pageId, ws.id));
+  const focus = useRef<string | null>(null);
   const ro = !ws.role || ws.role === 'guest' || ws.isArchived;
 
   const apply = (block: BlockT, removed = false) => {
-    if (block.pageId !== pageId || block.workspaceId !== ws.id) return;
-    const known = versions.current.get(block.id) ?? -1;
-    if (known > block.version || (known === block.version && !removed && deleted.current.has(block.id))) return;
-    versions.current.set(block.id, block.version);
-    if (removed) {
-      deleted.current.add(block.id);
-      saves.deleted(block.id);
-    } else {
-      deleted.current.delete(block.id);
-    }
-    setBlocks(blocks => {
-      const rest = blocks.filter(b => b.id !== block.id);
-      return removed ? rest : sort([...rest, block]);
-    });
+    if (!known.apply(block, removed)) return;
+    if (removed) saves.deleted(block.id);
+    setBlocks(sort(known.list()));
   };
   const [saves] = useState(() => createBlockDrafts(
     (id, body) => api.patch<BlockT>(`/blocks/${id}`, body),
@@ -70,31 +64,70 @@ export default function Editor({ pageId, ws, user, go, dirty }: {
   }, [hasDrafts]);
 
   useEffect(() => {
-    let alive = true;
-    const fetchAll = () => Promise.all([api.get<Page>(`/pages/${pageId}`), api.get<BlockT[]>(`/pages/${pageId}/blocks`)]).then(([p, b]) => {
-      if (!alive) return; setPage(p); b.forEach(x => versions.current.set(x.id, x.version)); setBlocks(sort(b));
-    }).catch(e => alive && setNote(e.message));
-    fetchAll();
-    const s = getSocket(); if (!s) return () => { alive = false; };
-    const join = () => { setLive(true); s.emit('client:join_page', { pageId, workspaceId: ws.id }); };
-    const onConnect = () => { join(); fetchAll(); };
-    const h = {
-      'server:presence_sync': e => e.pageId === pageId && setPeople(e.users),
-      'server:user_joined': e => setPeople(p => [...p.filter(x => x.userId !== e.user.userId), e.user]),
-      'server:user_left': e => setPeople(p => p.filter(x => x.userId !== (e.userId || e.user?.userId))),
-      'server:cursor_moved': e => setPeople(p => p.map(x => (x.userId === e.userId ? { ...x, activeBlockId: e.blockId } : x))),
-      'server:block_applied': e => apply(e.block, e.opType === 'delete'),
-      'server:permission_revoked': () => { saves.dispose(); dirty.current = false; go('/'); },
-      disconnect: () => setLive(false)
+    let alive = true, fetchId = 0, joinId = 0;
+    const fetchAll = async () => {
+      const request = ++fetchId;
+      const requestedAt = known.revision;
+      try {
+        const [loadedPage, snapshot] = await Promise.all([
+          api.get<Page>(`/pages/${pageId}`), api.get<BlockT[]>(`/pages/${pageId}/blocks`)
+        ]);
+        if (!alive || request !== fetchId) return;
+        if (loadedPage.workspaceId !== ws.id) throw new Error('This page is in a different workspace.');
+        known.reconcile(snapshot, requestedAt).forEach(saves.deleted);
+        setBlocks(sort(known.list()));
+        setPage(current => current ?? loadedPage);
+        setLoadError('');
+      } catch (error) {
+        if (!alive || request !== fetchId) return;
+        if (error.status === 401 || error.status === 403 || error.status === 404) {
+          saves.dispose();
+          dirty.current = false;
+          setDrafts(new Map());
+          setPage(null);
+        }
+        setLoadError(error.message);
+      }
     };
-    Object.entries(h).forEach(([k, f]) => s.on(k, f)); s.on('connect', onConnect);
-    if (s.connected) join();
+    const join = () => {
+      const attempt = ++joinId;
+      setLive('Joining...');
+      socket.timeout(5000).emit('client:join_page', { pageId, workspaceId: ws.id }, (error: Error | null, result?: { ok: boolean }) => {
+        if (!alive || attempt !== joinId || !socket.connected) return;
+        setLive(!error && result?.ok ? 'Live' : 'Offline');
+        if (!error && result?.ok) void fetchAll();
+        else setPeople([]);
+      });
+    };
+    const h = {
+      'server:presence_sync': (e: { pageId: string; users: UserPresence[] }) => e.pageId === pageId && setPeople(e.users),
+      'server:user_joined': (e: { pageId: string; user: UserPresence }) => e.pageId === pageId && setPeople(p => [...p.filter(x => x.userId !== e.user.userId), e.user]),
+      'server:user_left': (e: { pageId: string; userId: string }) => e.pageId === pageId && setPeople(p => p.filter(x => x.userId !== e.userId)),
+      'server:cursor_moved': (e: { pageId: string; userId: string; blockId: string | null }) => e.pageId === pageId && setPeople(p => p.map(x => x.userId === e.userId ? { ...x, activeBlockId: e.blockId } : x)),
+      'server:block_applied': (e: { block: BlockT; opType: BlockOperationType }) => apply(e.block, e.opType === 'delete'),
+      'server:permission_revoked': (e: ServerPermissionRevoked) => {
+        if (e.workspaceId !== ws.id || (e.pageId && e.pageId !== pageId)) return;
+        ++joinId;
+        ++fetchId;
+        saves.dispose();
+        dirty.current = false;
+        setPage(null);
+        setDrafts(new Map());
+        go('/');
+      },
+      disconnect: () => { ++joinId; setLive('Offline'); setPeople([]); }
+    };
+    Object.entries(h).forEach(([k, f]) => socket.on(k, f));
+    socket.on('connect', join);
+    if (socket.connected) join();
+    void fetchAll();
     return () => {
       alive = false;
-      s.emit('client:leave_page', { pageId });
-      Object.entries(h).forEach(([k, f]) => s.off(k, f)); s.off('connect', onConnect);
+      Object.entries(h).forEach(([k, f]) => socket.off(k, f));
+      socket.off('connect', join);
+      if (socket.connected) socket.emit('client:leave_page', { pageId });
     };
-  }, [pageId, ws.id]);
+  }, [pageId, ws.id, socket, loadAttempt]);
 
   useEffect(() => { if (focus.current) { const el = q(focus.current); if (el) { toEnd(el); focus.current = null; } } }, [blocks, drafts]);
 
@@ -149,18 +182,22 @@ export default function Editor({ pageId, ws, user, go, dirty }: {
   const saveTitle = () => { const v = page.title.trim(); if (v && !ro) api.patch(`/pages/${pageId}`, { title: v }).catch(e => setNote(e.message)); };
   const trash = () => api.del(`/pages/${pageId}`).then(() => go('/')).catch(e => setNote(e.message));
 
-  if (!page) return <div className="doc"><p className="empty">{note || 'Loading page…'}</p></div>;
+  const retry = () => { setLoadError(''); retryLoad(n => n + 1); };
+  if (!page) return <div className="doc">{loadError
+    ? <><p className="err" role="alert">{loadError}</p><button className="btn ghost" onClick={retry}>Retry page</button></>
+    : <p className="empty" role="status">Loading page...</p>}</div>;
   let n = 0;
   return (<>
     <header className="topbar">
       <span className="crumb">{ws.name} / <b>{page.title}</b></span>
       <span className="saved" aria-live="polite">{blockSaveStatus(drafts)}</span>
-      <span className="presence"><span className={live ? 'live' : 'off'}>{live ? 'Live' : 'Offline'}</span>
+      <span className="presence"><span className={live === 'Live' ? 'live' : 'off'}>{live}</span>
         {people.map(p => <span key={p.userId} className="av" style={{ background: p.color }} title={p.name + (p.userId === user.id ? ' (you)' : '')}>{p.name[0]}</span>)}</span>
       {!ro && <button className="btn ghost" disabled={hasDrafts} onClick={trash}>Move to trash</button>}
     </header>
     <article className="doc">
       <input className="title" value={page.title} readOnly={ro} aria-label="Page title" onChange={e => setPage({ ...page, title: e.target.value })} onBlur={saveTitle} />
+      {loadError && <><p className="err" role="alert">Could not refresh this page. {loadError}</p><button className="btn ghost" onClick={retry}>Retry page</button></>}
       {note && <p className="err" role="alert">{note}</p>}
       {displayed.map((b, i) => {
         const draft = drafts.get(b.id);
@@ -170,7 +207,7 @@ export default function Editor({ pageId, ws, user, go, dirty }: {
         return (<div key={b.id} className="row">
           <Block b={b} n={n} ro={ro || issue === 'deleted'} here={people.filter(p => p.activeBlockId === b.id && p.userId !== user.id)}
             onInput={el => onInput(b, el)} onKey={e => onKey(e, b, i)}
-            onFocus={() => getSocket()?.emit('client:cursor_move', { pageId, blockId: b.id, cursorOffset: 0 })}
+            onFocus={() => { if (live === 'Live') socket.volatile.emit('client:cursor_move', { pageId, blockId: b.id, cursorOffset: 0 }); }}
             onCheck={() => saves.edit(b, { properties: { ...b.properties, checked: !b.properties?.checked } })} onGone={() => remove(b)} />
           {menu?.id === b.id && !ro && issue !== 'deleted' && <ul className="menu" role="listbox">{items(menu).map(([t, l], j) => <li key={t} role="option" aria-selected={j === menu.i} className={j === menu.i ? 'on' : ''} onMouseDown={e => { e.preventDefault(); pick(b, t); }}>{l}</li>)}{!items(menu).length && <li className="dim">No blocks match</li>}</ul>}
           {issue && <div className="save-issue">
