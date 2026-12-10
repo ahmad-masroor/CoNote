@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { Block as BlockT, Page, UserPresence, UserSummary, Workspace } from '@conote/contracts';
 import { api, getSocket } from './api';
+import { blockSaveStatus, blockWithDraft, createBlockDrafts, type BlockDraft } from './blockDrafts';
 
-const TYPES = [['paragraph', 'Text'], ['heading_1', 'Heading 1'], ['heading_2', 'Heading 2'], ['heading_3', 'Heading 3'], ['bullet_list', 'Bulleted list'], ['numbered_list', 'Numbered list'], ['checklist', 'To-do'], ['code_block', 'Code'], ['quote', 'Quote'], ['callout', 'Callout'], ['divider', 'Divider']];
+const TYPES: [BlockT['type'], string][] = [['paragraph', 'Text'], ['heading_1', 'Heading 1'], ['heading_2', 'Heading 2'], ['heading_3', 'Heading 3'], ['bullet_list', 'Bulleted list'], ['numbered_list', 'Numbered list'], ['checklist', 'To-do'], ['code_block', 'Code'], ['quote', 'Quote'], ['callout', 'Callout'], ['divider', 'Divider']];
 const LISTY = ['bullet_list', 'numbered_list', 'checklist'];
 const sort = (b: BlockT[]) => [...b].sort((x, y) => (x.orderKey < y.orderKey ? -1 : x.orderKey > y.orderKey ? 1 : 0));
 const q = (id: string) => document.querySelector<HTMLElement>(`[data-b="${id}"]`);
@@ -11,7 +12,7 @@ const caretAt = (el: HTMLElement, end: boolean) => { const s = getSelection(); r
 
 function Block({ b, n, ro, here, onInput, onKey, onFocus, onCheck, onGone }) {
   const ref = useRef<any>(null);
-  useEffect(() => { const el = ref.current; if (el && el.textContent !== b.content && document.activeElement !== el) el.textContent = b.content; }, [b.content, b.type]);
+  useLayoutEffect(() => { const el = ref.current; if (el && el.textContent !== b.content) el.textContent = b.content; }, [b.content, b.type]);
   if (b.type === 'divider') return <hr className="blk-div" data-b={b.id} tabIndex={0} onKeyDown={e => (e.key === 'Backspace' || e.key === 'Delete') && !ro && (e.preventDefault(), onGone())} />;
   const Tag: any = ({ heading_1: 'h1', heading_2: 'h2', heading_3: 'h3' } as Record<string, string>)[b.type] || 'div';
   return (
@@ -21,30 +22,57 @@ function Block({ b, n, ro, here, onInput, onKey, onFocus, onCheck, onGone }) {
       {b.type === 'checklist' && <input type="checkbox" disabled={ro} checked={!!b.properties?.checked} onChange={onCheck} aria-label="Done" />}
       <Tag ref={ref} data-b={b.id} className={`txt ${b.type === 'checklist' && b.properties?.checked ? 'done' : ''}`} data-ph={b.type.startsWith('heading') ? 'Heading' : 'Type / for blocks'}
         contentEditable={ro ? false : 'plaintext-only'} suppressContentEditableWarning spellCheck
-        onInput={e => onInput(e.currentTarget)} onKeyDown={onKey} onFocus={onFocus} />
+        onInput={ro ? undefined : e => onInput(e.currentTarget)} onKeyDown={ro ? undefined : onKey} onFocus={onFocus} />
       {here.map(p => <span key={p.userId} className="who" style={{ background: p.color }}>{p.name.split(' ')[0]}</span>)}
     </div>
   );
 }
 
-export default function Editor({ pageId, ws, user, go }: { pageId: string; ws: Workspace; user: UserSummary; go: (p: string) => void }) {
+export default function Editor({ pageId, ws, user, go, dirty }: {
+  pageId: string; ws: Workspace; user: UserSummary; go: (p: string) => void; dirty: MutableRefObject<boolean>;
+}) {
   const [page, setPage] = useState<Page | null>(null), [blocks, setBlocks] = useState<BlockT[]>([]), [people, setPeople] = useState<UserPresence[]>([]);
   const [menu, setMenu] = useState<{ id: string; q: string; i: number } | null>(null), [note, setNote] = useState(''), [live, setLive] = useState(false);
-  const ver = useRef<Record<string, number>>({}), focus = useRef<string | null>(null), timers = useRef<Record<string, { t: any; run: () => void }>>({}), chain = useRef<Record<string, Promise<void>>>({});
-  const ro = ws.role === 'guest';
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, BlockDraft>>(new Map());
+  const versions = useRef(new Map<string, number>()), deleted = useRef(new Set<string>()), focus = useRef<string | null>(null);
+  const ro = !ws.role || ws.role === 'guest' || ws.isArchived;
 
-  const apply = e => {
-    if (e.block.pageId && e.block.pageId !== pageId) return;
-    if (e.opType === 'delete') { delete ver.current[e.block.id]; setBlocks(b => b.filter(x => x.id !== e.block.id)); return; }
-    if ((ver.current[e.block.id] || 0) > e.block.version) return;
-    ver.current[e.block.id] = e.block.version;
-    setBlocks(b => { const i = b.findIndex(x => x.id === e.block.id); if (i < 0) return sort([...b, e.block]); const n = [...b]; n[i] = e.block; return sort(n); });
+  const apply = (block: BlockT, removed = false) => {
+    if (block.pageId !== pageId || block.workspaceId !== ws.id) return;
+    const known = versions.current.get(block.id) ?? -1;
+    if (known > block.version || (known === block.version && !removed && deleted.current.has(block.id))) return;
+    versions.current.set(block.id, block.version);
+    if (removed) {
+      deleted.current.add(block.id);
+      saves.deleted(block.id);
+    } else {
+      deleted.current.delete(block.id);
+    }
+    setBlocks(blocks => {
+      const rest = blocks.filter(b => b.id !== block.id);
+      return removed ? rest : sort([...rest, block]);
+    });
   };
+  const [saves] = useState(() => createBlockDrafts(
+    (id, body) => api.patch<BlockT>(`/blocks/${id}`, body),
+    apply,
+    next => { dirty.current = next.size > 0; setDrafts(next); }
+  ));
+
+  useEffect(() => () => { saves.dispose(); dirty.current = false; }, [saves, dirty]);
+
+  const hasDrafts = drafts.size > 0;
+  useEffect(() => {
+    if (!hasDrafts) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    addEventListener('beforeunload', warn);
+    return () => removeEventListener('beforeunload', warn);
+  }, [hasDrafts]);
 
   useEffect(() => {
-    let alive = true; ver.current = {};
-    const fetchAll = () => Promise.all([api.get(`/pages/${pageId}`), api.get(`/pages/${pageId}/blocks`)]).then(([p, b]) => {
-      if (!alive) return; setPage(p); b.forEach(x => (ver.current[x.id] = x.version)); setBlocks(sort(b));
+    let alive = true;
+    const fetchAll = () => Promise.all([api.get<Page>(`/pages/${pageId}`), api.get<BlockT[]>(`/pages/${pageId}/blocks`)]).then(([p, b]) => {
+      if (!alive) return; setPage(p); b.forEach(x => versions.current.set(x.id, x.version)); setBlocks(sort(b));
     }).catch(e => alive && setNote(e.message));
     fetchAll();
     const s = getSocket(); if (!s) return () => { alive = false; };
@@ -55,78 +83,70 @@ export default function Editor({ pageId, ws, user, go }: { pageId: string; ws: W
       'server:user_joined': e => setPeople(p => [...p.filter(x => x.userId !== e.user.userId), e.user]),
       'server:user_left': e => setPeople(p => p.filter(x => x.userId !== (e.userId || e.user?.userId))),
       'server:cursor_moved': e => setPeople(p => p.map(x => (x.userId === e.userId ? { ...x, activeBlockId: e.blockId } : x))),
-      'server:block_applied': apply,
-      'server:permission_revoked': () => go('/'),
+      'server:block_applied': e => apply(e.block, e.opType === 'delete'),
+      'server:permission_revoked': () => { saves.dispose(); dirty.current = false; go('/'); },
       disconnect: () => setLive(false)
     };
     Object.entries(h).forEach(([k, f]) => s.on(k, f)); s.on('connect', onConnect);
     if (s.connected) join();
     return () => {
       alive = false;
-      Object.values(timers.current).forEach(t => { clearTimeout(t.t); t.run(); });
       s.emit('client:leave_page', { pageId });
       Object.entries(h).forEach(([k, f]) => s.off(k, f)); s.off('connect', onConnect);
     };
   }, [pageId, ws.id]);
 
-  useEffect(() => { if (focus.current) { const el = q(focus.current); if (el) { toEnd(el); focus.current = null; } } }, [blocks]);
+  useEffect(() => { if (focus.current) { const el = q(focus.current); if (el) { toEnd(el); focus.current = null; } } }, [blocks, drafts]);
 
-  const patch = (id, body) => {
-    setNote('Saving…');
-    chain.current[id] = (chain.current[id] || Promise.resolve()).then(async () => {
-      for (let k = 0; k < 2; k++) {
-        try { const nb = await api.patch(`/blocks/${id}`, { expectedVersion: ver.current[id], ...body }); apply({ block: nb }); setNote('All changes saved'); return; }
-        catch (e) { if (e.code === 'VERSION_CONFLICT' && e.details?.currentBlock) { apply({ block: e.details.currentBlock }); continue; } setNote(e.message); return; }
-      }
-    });
-  };
-  const typing = (id, text) => {
-    clearTimeout(timers.current[id]?.t);
-    const run = () => { delete timers.current[id]; patch(id, { content: text }); };
-    timers.current[id] = { t: setTimeout(run, 500), run }; setNote('Editing…');
-  };
-  const flush = id => { const x = timers.current[id]; if (x) { clearTimeout(x.t); x.run(); } };
   const add = async (after, type = 'paragraph') => {
     try {
-      const nb = await api.post(`/pages/${pageId}/blocks`, { type, content: '', properties: type === 'checklist' ? { checked: false } : {}, ...(after ? { afterBlockId: after } : {}) });
-      focus.current = nb.id; apply({ block: nb });
+      const nb = await api.post<BlockT>(`/pages/${pageId}/blocks`, { type, content: '', properties: type === 'checklist' ? { checked: false } : {}, ...(after ? { afterBlockId: after } : {}) });
+      focus.current = nb.id; apply(nb);
     } catch (e) { setNote(e.message); }
   };
-  const remove = async id => {
-    clearTimeout(timers.current[id]?.t); delete timers.current[id];
-    try { await api.del(`/blocks/${id}?expectedVersion=${ver.current[id]}`); apply({ opType: 'delete', block: { id } }); }
-    catch (e) { if (e.details?.currentBlock) apply({ block: e.details.currentBlock }); setNote(e.message); }
+  const remove = async (block: BlockT) => {
+    if (drafts.has(block.id)) {
+      void saves.flush(block.id);
+      setNote('Finish saving or discard the draft before removing this block.');
+      return;
+    }
+    try {
+      const { version } = await api.del<{ version: number }>(`/blocks/${block.id}?expectedVersion=${block.version}`);
+      apply({ ...block, version }, true);
+      setNote('');
+    } catch (e) { if (e.details?.currentBlock) apply(e.details.currentBlock); setNote(e.message); }
   };
-  const pick = (id, type) => {
-    setMenu(null); const el = q(id); if (el) el.textContent = '';
-    patch(id, { type, content: '', properties: type === 'checklist' ? { checked: false } : {} });
-    if (type === 'divider') add(id); else focus.current = id;
+  const pick = (block: BlockT, type: BlockT['type']) => {
+    setMenu(null); const el = q(block.id); if (el) el.textContent = '';
+    saves.edit(block, { type, content: '', properties: type === 'checklist' ? { checked: false } : {} });
+    if (type === 'divider') add(block.id); else focus.current = block.id;
   };
   const items = m => TYPES.filter(([t, l]) => `${l} ${t}`.toLowerCase().includes(m.q));
-  const onInput = (b, el) => {
+  const onInput = (b: BlockT, el: HTMLElement) => {
     const t = el.textContent;
     if (t.startsWith('/')) { setMenu({ id: b.id, q: t.slice(1).toLowerCase(), i: 0 }); return; }
     if (menu) setMenu(null);
-    typing(b.id, t);
+    saves.edit(b, { content: t }, 500);
   };
+  const displayed = hasDrafts ? sort([...blocks.filter(block => !drafts.has(block.id)), ...[...drafts.values()].map(blockWithDraft)]) : blocks;
   const onKey = (e, b, i) => {
     const el = e.currentTarget, t = el.textContent;
     if (menu?.id === b.id) {
       const list = items(menu);
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setMenu({ ...menu, i: (menu.i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % Math.max(list.length, 1) }); return; }
-      if (e.key === 'Enter') { e.preventDefault(); if (list[menu.i]) pick(b.id, list[menu.i][0]); return; }
-      if (e.key === 'Escape') { setMenu(null); return; }
+      if (e.key === 'Enter') { e.preventDefault(); if (list[menu.i]) pick(b, list[menu.i][0]); return; }
+      if (e.key === 'Escape') { setMenu(null); el.textContent = b.content; return; }
     }
     if (e.key === 'Enter' && !e.shiftKey && b.type !== 'code_block') {
       e.preventDefault();
-      if (LISTY.includes(b.type) && !t) { focus.current = b.id; patch(b.id, { type: 'paragraph', properties: {} }); return; }
-      flush(b.id); add(b.id, LISTY.includes(b.type) ? b.type : 'paragraph');
-    } else if (e.key === 'Backspace' && !t && blocks.length > 1) {
-      e.preventDefault(); focus.current = (blocks[i - 1] || blocks[1]).id; remove(b.id);
-    } else if (e.key === 'ArrowUp' && caretAt(el, false) && blocks[i - 1]) { e.preventDefault(); toEnd(q(blocks[i - 1].id)); }
-    else if (e.key === 'ArrowDown' && caretAt(el, true) && blocks[i + 1]) { e.preventDefault(); q(blocks[i + 1].id)?.focus(); }
+      if (LISTY.includes(b.type) && !t) { focus.current = b.id; saves.edit(b, { type: 'paragraph', properties: {} }); return; }
+      void saves.flush(b.id); add(b.id, LISTY.includes(b.type) ? b.type : 'paragraph');
+    } else if (e.key === 'Backspace' && !t && displayed.length > 1) {
+      e.preventDefault(); if (!drafts.has(b.id)) focus.current = (displayed[i - 1] || displayed[1]).id; void remove(b);
+    } else if (e.key === 'ArrowUp' && caretAt(el, false) && displayed[i - 1]) { e.preventDefault(); toEnd(q(displayed[i - 1].id)); }
+    else if (e.key === 'ArrowDown' && caretAt(el, true) && displayed[i + 1]) { e.preventDefault(); q(displayed[i + 1].id)?.focus(); }
   };
-  const saveTitle = () => { const v = page.title.trim(); if (v) api.patch(`/pages/${pageId}`, { title: v }).catch(e => setNote(e.message)); };
+  const saveTitle = () => { const v = page.title.trim(); if (v && !ro) api.patch(`/pages/${pageId}`, { title: v }).catch(e => setNote(e.message)); };
   const trash = () => api.del(`/pages/${pageId}`).then(() => go('/')).catch(e => setNote(e.message));
 
   if (!page) return <div className="doc"><p className="empty">{note || 'Loading page…'}</p></div>;
@@ -134,21 +154,36 @@ export default function Editor({ pageId, ws, user, go }: { pageId: string; ws: W
   return (<>
     <header className="topbar">
       <span className="crumb">{ws.name} / <b>{page.title}</b></span>
-      <span className="saved" aria-live="polite">{note}</span>
+      <span className="saved" aria-live="polite">{blockSaveStatus(drafts)}</span>
       <span className="presence"><span className={live ? 'live' : 'off'}>{live ? 'Live' : 'Offline'}</span>
         {people.map(p => <span key={p.userId} className="av" style={{ background: p.color }} title={p.name + (p.userId === user.id ? ' (you)' : '')}>{p.name[0]}</span>)}</span>
-      {!ro && <button className="btn ghost" onClick={trash}>Move to trash</button>}
+      {!ro && <button className="btn ghost" disabled={hasDrafts} onClick={trash}>Move to trash</button>}
     </header>
     <article className="doc">
       <input className="title" value={page.title} readOnly={ro} aria-label="Page title" onChange={e => setPage({ ...page, title: e.target.value })} onBlur={saveTitle} />
-      {blocks.map((b, i) => {
+      {note && <p className="err" role="alert">{note}</p>}
+      {displayed.map((b, i) => {
+        const draft = drafts.get(b.id);
+        const issue = draft?.issue;
+        const latest = issue === 'conflict' ? blocks.find(block => block.id === b.id) : undefined;
         n = b.type === 'numbered_list' ? n + 1 : 0;
         return (<div key={b.id} className="row">
-          <Block b={b} n={n} ro={ro} here={people.filter(p => p.activeBlockId === b.id && p.userId !== user.id)}
+          <Block b={b} n={n} ro={ro || issue === 'deleted'} here={people.filter(p => p.activeBlockId === b.id && p.userId !== user.id)}
             onInput={el => onInput(b, el)} onKey={e => onKey(e, b, i)}
             onFocus={() => getSocket()?.emit('client:cursor_move', { pageId, blockId: b.id, cursorOffset: 0 })}
-            onCheck={() => patch(b.id, { properties: { ...b.properties, checked: !b.properties?.checked } })} onGone={() => remove(b.id)} />
-          {menu?.id === b.id && <ul className="menu" role="listbox">{items(menu).map(([t, l], j) => <li key={t} role="option" aria-selected={j === menu.i} className={j === menu.i ? 'on' : ''} onMouseDown={e => { e.preventDefault(); pick(b.id, t); }}>{l}</li>)}{!items(menu).length && <li className="dim">No blocks match</li>}</ul>}
+            onCheck={() => saves.edit(b, { properties: { ...b.properties, checked: !b.properties?.checked } })} onGone={() => remove(b)} />
+          {menu?.id === b.id && !ro && issue !== 'deleted' && <ul className="menu" role="listbox">{items(menu).map(([t, l], j) => <li key={t} role="option" aria-selected={j === menu.i} className={j === menu.i ? 'on' : ''} onMouseDown={e => { e.preventDefault(); pick(b, t); }}>{l}</li>)}{!items(menu).length && <li className="dim">No blocks match</li>}</ul>}
+          {issue && <div className="save-issue">
+            <p role="alert">{issue === 'conflict' ? 'This block changed elsewhere. Your draft is still here.'
+              : issue === 'deleted' ? 'This block was removed. Copy your draft before dismissing it.'
+              : `Could not save this block. ${draft?.message || 'Try again.'}`}</p>
+            {latest && <><strong>Current saved version</strong><p className="server-block">{latest.content || '(empty block)'}</p></>}
+            <div className="save-actions">
+              {!ro && issue === 'failed' && <button className="btn dark" onClick={() => saves.retry(b.id)}>Retry save</button>}
+              {!ro && latest && <button className="btn dark" onClick={() => saves.retry(b.id, latest)}>Apply my draft</button>}
+              <button className="btn ghost" onClick={() => saves.discard(b.id)}>{latest ? 'Use saved version' : 'Discard draft'}</button>
+            </div>
+          </div>}
         </div>);
       })}
       {!ro && (blocks.length

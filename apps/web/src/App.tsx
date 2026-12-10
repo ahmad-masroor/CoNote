@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { api, refresh, setSession, onAuthLost, connectSocket, closeSocket } from './api';
 import type { PageTreeNode, UserSummary, Workspace } from '@conote/contracts';
 import Editor from './Editor';
@@ -9,9 +9,25 @@ type Flat = PageTreeNode & { trail: string[] };
 const flat = (t: PageTreeNode[], trail: string[] = []): Flat[] => t.flatMap(n => [{ ...n, trail }, ...flat(n.children || [], [...trail, n.title])]);
 const initials = s => s.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
 const SWATCH = ['#a58bf2', '#dbf26b', '#ff9b7a', '#e8dfca'];
-function useHash() {
+const confirmLeave = (dirty: MutableRefObject<boolean>) => !dirty.current || window.confirm('Leave this page and discard unsaved block drafts?');
+
+function useHash(dirty: MutableRefObject<boolean>) {
   const [h, setH] = useState(location.hash.slice(1) || '/');
-  useEffect(() => { const f = () => setH(location.hash.slice(1) || '/'); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
+  const current = useRef(h);
+  useEffect(() => {
+    const sync = () => {
+      const next = location.hash.slice(1) || '/';
+      if (next === current.current) return;
+      if (!confirmLeave(dirty)) {
+        history.replaceState(history.state, '', `#${current.current}`);
+        return;
+      }
+      current.current = next;
+      setH(next);
+    };
+    addEventListener('hashchange', sync);
+    return () => removeEventListener('hashchange', sync);
+  }, [dirty]);
   return h;
 }
 
@@ -159,7 +175,8 @@ function Import({ tree }) {
 export default function App() {
   const [user, setUser] = useState<UserSummary | null | undefined>(undefined), [ws, setWs] = useState<Workspace | null>(null), [tree, setTree] = useState<PageTreeNode[]>([]);
   const [closed, setClosed] = useState<Set<string>>(new Set()), [find, setFind] = useState(false), [nav, setNav] = useState(false), [toast, setToast] = useState('');
-  const route = useHash();
+  const dirty = useRef(false);
+  const route = useHash(dirty);
   useEffect(() => { onAuthLost(() => { closeSocket(); setUser(null); }); refresh().then(d => setUser(d?.user ?? null)); }, []);
   useEffect(() => {
     if (!user) return;
@@ -190,7 +207,7 @@ export default function App() {
     try { const p = await api.post(`/workspaces/${ws.id}/pages`, { title: 'Untitled', parentPageId: parent || null }); await load(); go(`/p/${p.id}`); }
     catch (e) { setToast(e.message); }
   };
-  const logout = async () => { try { await api.post('/auth/logout'); } catch {} closeSocket(); setSession(null); setUser(null); setWs(null); setTree([]); };
+  const logout = async () => { if (!confirmLeave(dirty)) return; try { await api.post('/auth/logout'); } catch {} closeSocket(); setSession(null); setUser(null); setWs(null); setTree([]); };
 
   if (user === undefined) return <div className="splash">Opening CoNote…</div>;
   if (!user) return <Auth onAuth={setUser} />;
@@ -208,7 +225,7 @@ export default function App() {
       <main className="main" onClick={() => nav && setNav(false)}>
         <button className="burger" onClick={e => { e.stopPropagation(); setNav(!nav); }} aria-label="Menu">☰</button>
         {!ws ? <p className="empty">Loading workspace…</p>
-          : page ? <Editor key={page} pageId={page} ws={ws} user={user} go={go} />
+          : page ? <Editor key={page} pageId={page} ws={ws} user={user} go={go} dirty={dirty} />
           : route === '/import' ? <Import tree={tree} />
           : <Dashboard tree={tree} newPage={newPage} />}
       </main>
