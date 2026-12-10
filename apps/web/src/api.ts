@@ -1,4 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
+import type { PaginationMeta } from '@conote/contracts';
 const ORIGIN = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 let token: string | null = null, lost: () => void = () => {}, socket: Socket | null = null, refreshing: Promise<any> | null = null;
 export const onAuthLost = (f: () => void) => (lost = f);
@@ -26,7 +27,19 @@ export function refresh() {
   return refreshing;
 }
 const send = (method: string) => <T = any>(path: string, body?: unknown): Promise<T> => call(path, { method, body: body === undefined ? undefined : JSON.stringify(body) }).then(j => j.data);
-export const api = { get: <T = any>(p: string): Promise<T> => call(p).then(j => j.data), post: send('POST'), patch: send('PATCH'), del: send('DELETE') };
+export const api = {
+  get: <T = any>(p: string): Promise<T> => call(p).then(j => j.data),
+  async list<T>(path: string): Promise<T[]> {
+    const items: T[] = [];
+    const separator = path.includes('?') ? '&' : '?';
+    for (let page = 1; ; page++) {
+      const { data, meta }: { data: T[]; meta: PaginationMeta } = await call(`${path}${separator}limit=100&page=${page}`);
+      items.push(...data);
+      if (!meta?.hasMore) return items;
+    }
+  },
+  post: send('POST'), patch: send('PATCH'), del: send('DELETE')
+};
 export function connectSocket() {
   if (socket) return socket;
   const client = io(ORIGIN, { auth: cb => cb({ token }), withCredentials: true });
