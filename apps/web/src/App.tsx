@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { api, refresh, setSession, onAuthLost, connectSocket, closeSocket } from './api';
-import type { PageTreeNode, UserSummary, Workspace } from '@conote/contracts';
+import type { Page, PageTreeNode, ServerPermissionRevoked, UserSummary, Workspace } from '@conote/contracts';
+import type { Socket } from 'socket.io-client';
 import Editor from './Editor';
+import Members from './Members';
 
 const go = p => { location.hash = p; };
 const ago = d => { const m = Math.round((Date.now() - new Date(d).getTime()) / 6e4); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
@@ -9,9 +11,25 @@ type Flat = PageTreeNode & { trail: string[] };
 const flat = (t: PageTreeNode[], trail: string[] = []): Flat[] => t.flatMap(n => [{ ...n, trail }, ...flat(n.children || [], [...trail, n.title])]);
 const initials = s => s.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
 const SWATCH = ['#a58bf2', '#dbf26b', '#ff9b7a', '#e8dfca'];
-function useHash() {
+const confirmLeave = (dirty: MutableRefObject<boolean>) => !dirty.current || window.confirm('Leave this page and discard unsaved block drafts?');
+
+function useHash(dirty: MutableRefObject<boolean>) {
   const [h, setH] = useState(location.hash.slice(1) || '/');
-  useEffect(() => { const f = () => setH(location.hash.slice(1) || '/'); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
+  const current = useRef(h);
+  useEffect(() => {
+    const sync = () => {
+      const next = location.hash.slice(1) || '/';
+      if (next === current.current) return;
+      if (!confirmLeave(dirty)) {
+        history.replaceState(history.state, '', `#${current.current}`);
+        return;
+      }
+      current.current = next;
+      setH(next);
+    };
+    addEventListener('hashchange', sync);
+    return () => removeEventListener('hashchange', sync);
+  }, [dirty]);
   return h;
 }
 
@@ -58,7 +76,7 @@ function Node({ n, depth, active, closed, toggle, add }) {
     <div className={`node ${active === n.id ? 'on' : ''}`} style={{ paddingLeft: 6 + depth * 14 }}>
       <button className="chev" onClick={() => toggle(n.id)} aria-label={closed.has(n.id) ? 'Expand' : 'Collapse'}>{kids.length ? (closed.has(n.id) ? '▸' : '▾') : '·'}</button>
       <a href={`#/p/${n.id}`}>{n.title}</a>
-      <button className="plus" title="Add subpage" aria-label={`Add subpage to ${n.title}`} onClick={() => add(n.id)}>+</button>
+      {add && <button className="plus" title="Add subpage" aria-label={`Add subpage to ${n.title}`} onClick={() => add(n.id)}>+</button>}
     </div>
     {!closed.has(n.id) && kids.map(k => <Node key={k.id} n={k} depth={depth + 1} {...{ active, closed, toggle, add }} />)}
   </>);
@@ -89,15 +107,15 @@ function Dashboard({ tree, newPage }) {
       <p className="eyebrow">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
       <h1 className="display">Good work<br />starts here.</h1>
       <p className="lede">Pick up a thread, or start something worth keeping.</p>
-      <div className="rowhead"><h2>Continue where you left off</h2><button className="btn dark" onClick={() => newPage(null)}>New page</button></div>
+      <div className="rowhead"><h2>Continue where you left off</h2>{newPage && <button className="btn dark" onClick={() => newPage(null)}>New page</button>}</div>
       {pages.length
         ? <ul className="recent">{pages.map((p, i) => (
             <li key={p.id}><a href={`#/p/${p.id}`}>
               <span className="chip" style={{ background: SWATCH[i % 4] }}>{p.title[0]}</span>
               <b>{[...p.trail, p.title].join(' / ')}</b><time>{ago(p.updatedAt)}</time>
             </a></li>))}</ul>
-        : <p className="empty">No pages yet. Make your first page to get going.</p>}
-      <a className="banner" href="#/import"><span>Good conversations deserve a home.</span><b>Import a chat</b></a>
+        : <p className="empty">{newPage ? 'No pages yet. Make your first page to get going.' : 'No pages in this workspace yet.'}</p>}
+      {newPage && <a className="banner" href="#/import"><span>Good conversations deserve a home.</span><b>Import a chat</b></a>}
     </section>
   );
 }
@@ -156,64 +174,198 @@ function Import({ tree }) {
   );
 }
 
-export default function App() {
-  const [user, setUser] = useState<UserSummary | null | undefined>(undefined), [ws, setWs] = useState<Workspace | null>(null), [tree, setTree] = useState<PageTreeNode[]>([]);
+function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => void }) {
+  const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null), [selectedId, setSelectedId] = useState('');
+  const [workspaceError, setWorkspaceError] = useState(''), [workspaceAttempt, retryWorkspaces] = useState(0);
+  const [treeView, setTreeView] = useState<{ workspaceId: string; pages?: PageTreeNode[]; error?: string } | null>(null);
+  const [pageScope, setPageScope] = useState<{ pageId: string; workspaceId?: string; error?: string } | null>(null);
+  const [pageAttempt, retryPage] = useState(0);
   const [closed, setClosed] = useState<Set<string>>(new Set()), [find, setFind] = useState(false), [nav, setNav] = useState(false), [toast, setToast] = useState('');
-  const route = useHash();
-  useEffect(() => { onAuthLost(() => { closeSocket(); setUser(null); }); refresh().then(d => setUser(d?.user ?? null)); }, []);
+  const dirty = useRef(false);
+  const route = useHash(dirty);
+  const [socket, setSocket] = useState<Socket | null>(null);
+  const treeLoader = useRef<(() => Promise<void>) | null>(null);
+  const ws = workspaces?.find(workspace => workspace.id === selectedId) ?? workspaces?.find(workspace => !workspace.isArchived) ?? workspaces?.[0];
+  const workspaceId = ws?.id;
+  const canEdit = !!ws?.role && ws.role !== 'guest' && !ws.isArchived;
+  const pageId = route.startsWith('/p/') ? route.slice(3) : null;
+  const linkedPage = pageScope?.pageId === pageId ? pageScope : null;
+  const currentTree = treeView?.workspaceId === workspaceId ? treeView : null;
+  const tree = currentTree?.pages ?? [];
+  const hasWorkspaces = workspaces !== null;
+
   useEffect(() => {
-    if (!user) return;
+    setSocket(connectSocket());
+    return closeSocket;
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    setWorkspaceError('');
     (async () => {
-      let list = await api.get('/workspaces');
-      if (!list.length) list = [await api.post('/workspaces', { name: `${user.fullName.split(' ')[0]}’s space` })];
-      setWs(list[0]);
-    })().catch(e => setToast(e.message));
-  }, [user]);
-  const load = useCallback(() => ws && api.get(`/workspaces/${ws.id}/page-tree`).then(setTree).catch(() => {}), [ws]);
+      const list = await api.list<Workspace>('/workspaces?includeArchived=true');
+      if (!alive) return;
+      if (!list.length) list.push(await api.post<Workspace>('/workspaces', { name: `${user.fullName.split(' ')[0]}'s space` }));
+      if (alive) {
+        setWorkspaces(list);
+        setSelectedId(id => list.some(workspace => workspace.id === id) ? id : (list.find(workspace => !workspace.isArchived) ?? list[0]).id);
+      }
+    })().catch(error => { if (alive) setWorkspaceError(error.message); });
+    return () => { alive = false; };
+  }, [workspaceAttempt, user.fullName]);
+
   useEffect(() => {
-    if (!ws) return;
-    load();
-    const s = connectSocket();
-    const join = () => s.emit('client:join_workspace', { workspaceId: ws.id });
-    const ev = ['created', 'updated', 'deleted', 'restored'].map(x => `server:page_${x}`);
-    s.on('connect', join); ev.forEach(x => s.on(x, load)); if (s.connected) join();
-    return () => { s.off('connect', join); ev.forEach(x => s.off(x, load)); };
-  }, [ws, load]);
+    if (!pageId || !hasWorkspaces) return;
+    let alive = true;
+    setPageScope(null);
+    const current = () => alive && location.hash === `#/p/${pageId}`;
+    (async () => {
+      const page = await api.get<Page>(`/pages/${pageId}`);
+      if (!current()) return;
+      const workspace = await api.get<Workspace>(`/workspaces/${page.workspaceId}`);
+      if (!current()) return;
+      setWorkspaces(list => list.some(item => item.id === workspace.id)
+        ? list.map(item => item.id === workspace.id ? workspace : item) : [...list, workspace]);
+      setSelectedId(workspace.id);
+      setPageScope({ pageId, workspaceId: workspace.id });
+    })().catch(error => { if (current()) setPageScope({ pageId, error: error.message }); });
+    return () => { alive = false; };
+  }, [pageId, pageAttempt, hasWorkspaces]);
+
+  useEffect(() => {
+    if (!workspaceId || !socket) return;
+    let alive = true, request = 0;
+    const load = async () => {
+      const id = ++request;
+      try {
+        const pages = await api.get<PageTreeNode[]>(`/workspaces/${workspaceId}/page-tree`);
+        if (alive && id === request) setTreeView({ workspaceId, pages });
+      } catch (error) {
+        if (alive && id === request) setTreeView({ workspaceId, error: error.message });
+      }
+    };
+    const join = () => socket.timeout(5000).emit('client:join_workspace', { workspaceId }, (error: Error | null, result?: { ok: boolean }) => {
+      if (alive && !error && result?.ok) void load();
+    });
+    const refreshTree = (event: { workspaceId: string }) => { if (event.workspaceId === workspaceId) void load(); };
+    const revoke = (event: ServerPermissionRevoked) => {
+      if (event.workspaceId !== workspaceId || event.reason === 'PAGE_DELETED') return;
+      if (event.reason === 'REMOVED_FROM_WORKSPACE') setWorkspaces(list => list.filter(item => item.id !== workspaceId));
+      retryWorkspaces(n => n + 1);
+    };
+    const events = ['created', 'updated', 'deleted', 'restored'].map(x => `server:page_${x}`);
+    treeLoader.current = load;
+    setTreeView({ workspaceId });
+    setClosed(new Set());
+    setFind(false);
+    socket.on('connect', join);
+    socket.on('server:permission_revoked', revoke);
+    events.forEach(event => socket.on(event, refreshTree));
+    if (socket.connected) join();
+    void load();
+    return () => {
+      alive = false;
+      treeLoader.current = null;
+      socket.off('connect', join);
+      socket.off('server:permission_revoked', revoke);
+      events.forEach(event => socket.off(event, refreshTree));
+      if (socket.connected) socket.emit('client:leave_workspace', { workspaceId });
+    };
+  }, [workspaceId, socket]);
   useEffect(() => {
     const k = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setFind(true); } };
     addEventListener('keydown', k); return () => removeEventListener('keydown', k);
   }, []);
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(''), 4000); return () => clearTimeout(t); } }, [toast]);
+  useEffect(() => setNav(false), [route]);
 
   const toggle = id => setClosed(c => { const n = new Set(c); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const newPage = async parent => {
-    try { const p = await api.post(`/workspaces/${ws.id}/pages`, { title: 'Untitled', parentPageId: parent || null }); await load(); go(`/p/${p.id}`); }
-    catch (e) { setToast(e.message); }
+  const chooseWorkspace = (id: string) => {
+    if (id === workspaceId || !confirmLeave(dirty)) return;
+    dirty.current = false;
+    treeLoader.current = null;
+    setTreeView(null);
+    setPageScope(null);
+    setSelectedId(id);
+    setNav(false);
+    go('/');
   };
-  const logout = async () => { try { await api.post('/auth/logout'); } catch {} closeSocket(); setSession(null); setUser(null); setWs(null); setTree([]); };
+  const newPage = async (parent: string | null) => {
+    const loader = treeLoader.current;
+    if (!loader || !canEdit) return;
+    const from = location.hash;
+    try {
+      const page = await api.post<Page>(`/workspaces/${workspaceId}/pages`, { title: 'Untitled', parentPageId: parent });
+      if (loader !== treeLoader.current) return;
+      void loader();
+      if (location.hash === from) go(`/p/${page.id}`);
+    } catch (error) { if (loader === treeLoader.current) setToast(error.message); }
+  };
+  const reloadWorkspaces = () => retryWorkspaces(n => n + 1);
 
-  if (user === undefined) return <div className="splash">Opening CoNote…</div>;
-  if (!user) return <Auth onAuth={setUser} />;
-  const page = route.startsWith('/p/') ? route.slice(3) : null;
   return (
     <div className={`shell ${nav ? 'nav-open' : ''}`}>
-      <aside className="side">
+      <aside className="side" id="workspace-sidebar">
+        <button className="link side-close" onClick={() => setNav(false)}>Close menu</button>
         <a className="brand" href="#/"><span className="logo">c.</span> CoNote</a>
-        <button className="find" onClick={() => setFind(true)}>Search <kbd>Ctrl K</kbd></button>
-        <nav><a className={route === '/' ? 'on' : ''} href="#/">Overview</a><a className={route === '/import' ? 'on' : ''} href="#/import">Chat import</a></nav>
-        <div className="sec"><span>{ws?.name || 'Your space'}</span><button onClick={() => newPage(null)} title="New page" aria-label="New page">+</button></div>
-        <div className="tree">{tree.map(n => <Node key={n.id} n={n} depth={0} active={page} {...{ closed, toggle }} add={newPage} />)}{ws && !tree.length && <p className="dim">No pages yet.</p>}</div>
-        <div className="me"><span className="av" style={{ background: user.color }}>{initials(user.fullName)}</span><span>{user.fullName}</span><button onClick={logout}>Sign out</button></div>
+        <div className="workspace-picker">
+          <label htmlFor="workspace-select">Workspace</label>
+          <div className="workspace-switch">
+            <select id="workspace-select" value={workspaceId ?? ''} disabled={!ws} onChange={e => chooseWorkspace(e.target.value)}>
+              {!ws && <option value="">{workspaceError ? 'Unavailable' : 'Loading...'}</option>}
+              {workspaces?.map(item => <option key={item.id} value={item.id}>{item.name}{item.isArchived ? ' (archived)' : ''}</option>)}
+            </select>
+            <button className="link" aria-label="Refresh workspaces" onClick={reloadWorkspaces}>Refresh</button>
+          </div>
+          {workspaceError && <p className="err" role="alert">{workspaceError}</p>}
+        </div>
+        <button className="find" disabled={!ws} onClick={() => setFind(true)}>Search <kbd>Ctrl K</kbd></button>
+        <nav>
+          <a className={route === '/' ? 'on' : ''} href="#/">Overview</a>
+          {ws && <a className={route === '/members' ? 'on' : ''} href="#/members">Members</a>}
+          {canEdit && <a className={route === '/import' ? 'on' : ''} href="#/import">Chat import</a>}
+        </nav>
+        <div className="sec"><span>Pages</span>{canEdit && <button onClick={() => newPage(null)} title="New page" aria-label="Add page">+</button>}</div>
+        <div className="tree">
+          {tree.map(n => <Node key={n.id} n={n} depth={0} active={pageId} {...{ closed, toggle }} add={canEdit ? newPage : undefined} />)}
+          {ws && !tree.length && <p className="tree-status">{currentTree?.pages ? 'No pages yet.' : currentTree?.error ? 'Could not load pages.' : 'Loading pages...'}</p>}
+          {currentTree?.error && <button className="link" onClick={() => { void treeLoader.current?.(); }}>Retry pages</button>}
+        </div>
+        <div className="me"><span className="av" style={{ background: user.color }}>{initials(user.fullName)}</span><span>{user.fullName}</span><button onClick={() => { if (confirmLeave(dirty)) signOut(); }}>Sign out</button></div>
       </aside>
       <main className="main" onClick={() => nav && setNav(false)}>
-        <button className="burger" onClick={e => { e.stopPropagation(); setNav(!nav); }} aria-label="Menu">☰</button>
-        {!ws ? <p className="empty">Loading workspace…</p>
-          : page ? <Editor key={page} pageId={page} ws={ws} user={user} go={go} />
+        <button className="burger" onClick={e => { e.stopPropagation(); setNav(!nav); }} aria-label="Menu" aria-controls="workspace-sidebar" aria-expanded={nav}>☰</button>
+        {!ws || !socket ? <div className="dash">{workspaceError
+          ? <><p role="alert">Could not load your workspaces. {workspaceError}</p><button className="btn dark" onClick={reloadWorkspaces}>Retry workspaces</button></>
+          : <p className="empty" role="status">Loading workspace...</p>}</div>
+          : pageId ? linkedPage?.workspaceId === ws.id
+            ? <Editor key={`${ws.id}:${pageId}`} pageId={pageId} ws={ws} user={user} go={go} dirty={dirty} socket={socket} />
+            : <div className="doc">{linkedPage
+              ? <><p role="alert">{linkedPage.error || 'This page is no longer available in your workspaces.'}</p><button className="btn ghost" onClick={() => retryPage(n => n + 1)}>Retry page</button></>
+              : <p className="empty" role="status">Opening page...</p>}</div>
+          : route === '/members' ? <Members key={ws.id} workspace={ws} />
+          : route === '/import' && !canEdit ? <p className="dash empty">This workspace is read-only.</p>
+          : !currentTree?.pages ? <p className="dash empty" role="status">{currentTree?.error || 'Loading pages...'}</p>
           : route === '/import' ? <Import tree={tree} />
-          : <Dashboard tree={tree} newPage={newPage} />}
+          : <Dashboard tree={tree} newPage={canEdit ? newPage : undefined} />}
       </main>
-      {find && ws && <Search ws={ws} close={() => setFind(false)} />}
+      {find && ws && <Search key={ws.id} ws={ws} close={() => setFind(false)} />}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
+}
+
+export default function App() {
+  const [user, setUser] = useState<UserSummary | null | undefined>(undefined);
+  useEffect(() => {
+    onAuthLost(() => { setSession(null); setUser(null); });
+    void refresh().then(session => setUser(session?.user ?? null));
+  }, []);
+  const signOut = async () => {
+    try { await api.post('/auth/logout'); } catch {}
+    setSession(null);
+    setUser(null);
+  };
+  if (user === undefined) return <div className="splash">Opening CoNote...</div>;
+  if (!user) return <Auth onAuth={setUser} />;
+  return <WorkspaceApp key={user.id} user={user} signOut={signOut} />;
 }

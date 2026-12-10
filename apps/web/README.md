@@ -1,14 +1,14 @@
 # CoNote web (React + Vite)
 
-Drop-in replacement for `apps/web`.
+Use the [root setup instructions](../../README.md#quick-start--local-development) to build the shared contracts and start the API and web client. The client runs at `http://localhost:3000` by default. Set `VITE_API_URL` in the web environment if the API is not at `http://localhost:5000`; the browser origin must match the API's `CLIENT_ORIGIN`.
 
-1. Replace the contents of `apps/web` with this folder.
-2. In the root `package.json` set: `"dev:web": "npm run dev --workspace=@conote/web"`
-3. `npm install` at the repo root, then run `npm run dev:api` and `npm run dev:web`.
-4. Open http://localhost:3000 (the port must match `CLIENT_ORIGIN` in `.env`, or CORS and the refresh-cookie origin check will fail).
+Run `npm test --workspace=@conote/web` for the draft, resync, and API pagination tests.
 
-Seeded logins (after `npm run seed`): owner@conote.dev, admin@conote.dev, member@conote.dev, guest@conote.dev, all with `ConoteDev!123`.
+## Collaboration Demo
 
-Written in TypeScript (`.tsx`), importing types only (`import type`) from `@conote/contracts`, so run `npm run build` at the repo root once to build the contracts package, then `npm run typecheck --workspace=@conote/web`. Strictness is relaxed in `tsconfig.json`; turn on `"strict": true` to tighten it.
+Use a disposable development database and two independent browser sessions, such as a regular window and an incognito window.
 
-Set `VITE_API_URL` if the API is not on http://localhost:5000.
+1. Register an owner and a teammate. In the owner's workspace, make a page with two text blocks, open **Members**, and add the teammate's registered email as **Member**. On the teammate's side, click **Refresh** beside the workspace selector, select the shared workspace, and open the page.
+2. Edit different blocks in the two sessions. Both pages should update, and **All block changes saved** should only appear once pending edits are acknowledged. Reload the teammate's page directly and check that the correct workspace opens and reaches **Live**.
+3. Take the teammate's session offline in browser DevTools and edit a block until **Retry save** appears. Edit the same block as the owner and wait for it to save. Bring the teammate back online. Their draft should still be visible after reconnect. Click **Retry save** and check that a conflict shows the saved version alongside the draft. Choose **Use saved version** or **Apply my draft** explicitly.
+4. Add a third registered account as **Guest** and open the page in a separate session. It should show the saved content without offering editing or page creation. On a mobile viewport, check that the workspace selector is accessible from **Menu** and that closing the menu hides its controls.
