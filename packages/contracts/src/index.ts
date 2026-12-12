@@ -1,4 +1,5 @@
 export * from './blocks.js';
+export * from './databases.js';
 export * from './realtime.js';
 export * from './api.js';
 export * from './auth.js';
