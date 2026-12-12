@@ -1,4 +1,4 @@
-import mongoose from 'mongoose';
+import mongoose, { type ClientSession } from 'mongoose';
 import type { WorkspaceRole } from '@conote/contracts';
 import { AppError } from '../../middleware/errorHandler.js';
 import { PageModel, type PageLean } from '../pages/pages.model.js';
@@ -20,20 +20,23 @@ export function hasMinimumWorkspaceRole(
 export async function assertWorkspaceAccess(
   workspaceId: string,
   userId: string,
-  allowedRoles?: readonly WorkspaceRole[]
+  allowedRoles?: readonly WorkspaceRole[],
+  session?: ClientSession
 ): Promise<{ workspace: WorkspaceLean; membership: WorkspaceMembershipLean }> {
   if (!mongoose.Types.ObjectId.isValid(workspaceId)) {
     throw new AppError('Invalid workspace ID format', 400, 'VALIDATION_ERROR');
   }
 
-  const workspace = await WorkspaceModel.findById(workspaceId).lean<WorkspaceLean>().exec();
+  const workspaceQuery = WorkspaceModel.findById(workspaceId);
+  if (session) workspaceQuery.session(session);
+  const workspace = await workspaceQuery.lean<WorkspaceLean>().exec();
   if (!workspace) {
     throw new AppError('Workspace not found', 404, 'WORKSPACE_NOT_FOUND');
   }
 
-  const membership = await WorkspaceMembershipModel.findOne({ workspaceId, userId })
-    .lean<WorkspaceMembershipLean>()
-    .exec();
+  const membershipQuery = WorkspaceMembershipModel.findOne({ workspaceId, userId });
+  if (session) membershipQuery.session(session);
+  const membership = await membershipQuery.lean<WorkspaceMembershipLean>().exec();
 
   if (!membership) {
     throw new AppError('You do not have access to this workspace', 403, 'FORBIDDEN');
@@ -53,6 +56,7 @@ export async function assertWorkspaceAccess(
 export interface AssertPageAccessOptions {
   requireActiveWorkspace?: boolean;
   deletedPageBehavior?: 'not_found' | 'bad_request' | 'allow';
+  session?: ClientSession;
 }
 
 /**
@@ -70,7 +74,9 @@ export async function assertPageAccess(
     throw new AppError('Invalid page ID format', 400, 'VALIDATION_ERROR');
   }
 
-  const page = await PageModel.findById(pageId).lean<PageLean>().exec();
+  const pageQuery = PageModel.findById(pageId);
+  if (options?.session) pageQuery.session(options.session);
+  const page = await pageQuery.lean<PageLean>().exec();
   if (!page) {
     throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
   }
@@ -78,7 +84,8 @@ export async function assertPageAccess(
   const { workspace, membership } = await assertWorkspaceAccess(
     String(page.workspaceId),
     userId,
-    allowedRoles
+    allowedRoles,
+    options?.session
   );
 
   if (options?.requireActiveWorkspace && workspace.isArchived) {
