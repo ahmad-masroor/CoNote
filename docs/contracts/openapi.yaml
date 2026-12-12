@@ -599,6 +599,108 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
 
+  /api/v1/pages/{id}/blocks/capabilities:
+    get:
+      summary: Check whether the page can use the continuous editor
+      description: Requires page view permission. Standalone MongoDB returns atomicEdits false.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Editing capabilities
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required: [atomicEdits]
+                    properties:
+                      atomicEdits:
+                        type: boolean
+
+  /api/v1/pages/{id}/blocks/batch:
+    post:
+      summary: Save a batch of page block edits atomically
+      description: >-
+        Requires edit permission on an active page and workspace and a transaction-capable MongoDB deployment.
+        Edits apply in array order; each block ID can appear only once. Replay the exact request with the same
+        batchId to obtain its original result after a lost response. No block changes or realtime events are
+        emitted for rejected batches. Restores require the version of a block deleted by the same actor.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [batchId, edits]
+              properties:
+                batchId:
+                  type: string
+                  format: uuid
+                edits:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  items:
+                    $ref: '#/components/schemas/PageBlockEdit'
+      responses:
+        '200':
+          description: Committed block IDs and resulting versions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required: [changes]
+                    properties:
+                      changes:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, version, deleted]
+                          properties:
+                            id:
+                              type: string
+                              format: uuid
+                            version:
+                              type: integer
+                            deleted:
+                              type: boolean
+        '400':
+          description: Invalid edit, archived workspace, or deleted page
+        '403':
+          description: Page is not editable by this user
+        '409':
+          description: Stale block or anchor (`VERSION_CONFLICT`), or changed payload for a saved batch ID (`BATCH_ID_REUSED`)
+        '503':
+          description: MongoDB does not support transactions (`ATOMIC_EDITS_UNAVAILABLE`)
+
   /api/v1/blocks/{id}:
     patch:
       summary: Update block type, content, or properties with optimistic locking
@@ -1183,7 +1285,7 @@ components:
         content:
           type: string
         properties:
-          type: object
+          $ref: '#/components/schemas/BlockProperties'
         orderKey:
           type: string
         version:
@@ -1200,3 +1302,66 @@ components:
         updatedAt:
           type: string
           format: date-time
+
+    BlockProperties:
+      type: object
+      additionalProperties: true
+      properties:
+        inlineMarks:
+          type: array
+          maxItems: 128
+          description: Ordered, non-overlapping UTF-16 ranges within content, with at least one style per range.
+          items:
+            type: object
+            required: [from, to]
+            properties:
+              from:
+                type: integer
+                minimum: 0
+              to:
+                type: integer
+                minimum: 1
+                description: Exclusive endpoint
+              bold:
+                type: boolean
+                enum: [true]
+              italic:
+                type: boolean
+                enum: [true]
+              underline:
+                type: boolean
+                enum: [true]
+              font:
+                type: string
+                enum: [sans, serif, mono]
+
+    PageBlockEdit:
+      type: object
+      required: [kind, id]
+      additionalProperties: false
+      description: >-
+        Inserts and restores need afterBlockId, where null means first. Updates may include it to move a block.
+        Updates, deletes, and restores require expectedVersion. Inserts, updates, and restores require type,
+        content, and properties. Deletes include only kind, id, and expectedVersion.
+      properties:
+        kind:
+          type: string
+          enum: [insert, update, delete, restore]
+        id:
+          type: string
+          format: uuid
+        expectedVersion:
+          type: integer
+          minimum: 0
+        afterBlockId:
+          type: string
+          format: uuid
+          nullable: true
+        type:
+          type: string
+          enum: [paragraph, heading_1, heading_2, heading_3, bullet_list, numbered_list, checklist, code_block, quote, divider, callout]
+        content:
+          type: string
+          maxLength: 50000
+        properties:
+          $ref: '#/components/schemas/BlockProperties'
