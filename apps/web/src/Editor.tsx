@@ -1,45 +1,104 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
-import type { Block as BlockT, BlockOperationType, Page, ServerPermissionRevoked, UserPresence, UserSummary, Workspace } from '@conote/contracts';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
+import type { Block as BlockT, BlockOperationType, Page, PageBlockEditingCapabilities, ServerPermissionRevoked, UserPresence, UserSummary, Workspace } from '@conote/contracts';
 import type { Socket } from 'socket.io-client';
 import { api } from './api';
 import { blockSaveStatus, blockWithDraft, createBlockDrafts, type BlockDraft } from './blockDrafts';
+import { expectedEditorLength, readEditorText } from './editorText';
 import { createPageBlocks } from './pageBlocks';
+const RichNoteEditor = lazy(() => import('./RichNoteEditor'));
 
 const TYPES: [BlockT['type'], string][] = [['paragraph', 'Text'], ['heading_1', 'Heading 1'], ['heading_2', 'Heading 2'], ['heading_3', 'Heading 3'], ['bullet_list', 'Bulleted list'], ['numbered_list', 'Numbered list'], ['checklist', 'To-do'], ['code_block', 'Code'], ['quote', 'Quote'], ['callout', 'Callout'], ['divider', 'Divider']];
 const LISTY = ['bullet_list', 'numbered_list', 'checklist'];
 const sort = (b: BlockT[]) => [...b].sort((x, y) => (x.orderKey < y.orderKey ? -1 : x.orderKey > y.orderKey ? 1 : 0));
-const q = (id: string) => document.querySelector<HTMLElement>(`[data-b="${id}"]`);
-const toEnd = (el: HTMLElement | null) => { if (!el) return; el.focus(); if (el.isContentEditable) { const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } };
-const caretAt = (el: HTMLElement, end: boolean) => { const s = getSelection(); return s.isCollapsed && s.anchorOffset === (end ? el.textContent.length : 0); };
+const menuId = (id: string) => `block-types-${id}`;
+const optionId = (id: string, type: BlockT['type']) => `${menuId(id)}-${type}`;
+const items = (query: string) => TYPES.filter(([type, label]) => `${label} ${type}`.toLowerCase().includes(query));
+const composingKey = (event: KeyboardEvent) => event.nativeEvent.isComposing || event.keyCode === 229;
 
-function Block({ b, n, ro, here, onInput, onKey, onFocus, onCheck, onGone }) {
-  const ref = useRef<any>(null);
-  useLayoutEffect(() => { const el = ref.current; if (el && el.textContent !== b.content) el.textContent = b.content; }, [b.content, b.type]);
-  if (b.type === 'divider') return <hr className="blk-div" data-b={b.id} tabIndex={0} onKeyDown={e => (e.key === 'Backspace' || e.key === 'Delete') && !ro && (e.preventDefault(), onGone())} />;
-  const Tag: any = ({ heading_1: 'h1', heading_2: 'h2', heading_3: 'h3' } as Record<string, string>)[b.type] || 'div';
+function caretAtEnd(el: HTMLElement) {
+  const selection = getSelection();
+  if (!selection?.isCollapsed || !el.contains(selection.anchorNode)) return false;
+  const tail = selection.getRangeAt(0).cloneRange();
+  tail.setEnd(el, el.childNodes.length);
+  return !tail.toString();
+}
+
+function Block({ b, n, ro, composing, here, menuOpen, activeOption, onInput, onKey, onFocus, onDismiss, onCompose, onCommit, onCheck }) {
+  const ref = useRef<HTMLElement>(null);
+  const expectedLength = useRef<number>();
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || composing || readEditorText(el) === b.content) return;
+    el.textContent = b.content;
+    if (b.content.endsWith('\n')) el.append(document.createElement('br'));
+  }, [b.content, b.type, composing]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || ro) return;
+    const beforeInput = (event: InputEvent) => { expectedLength.current = expectedEditorLength(el, event); };
+    el.addEventListener('beforeinput', beforeInput);
+    return () => { el.removeEventListener('beforeinput', beforeInput); expectedLength.current = undefined; };
+  }, [b.type, ro]);
+  if (b.type === 'divider') return <hr className="blk-div" data-b={b.id} tabIndex={ro ? undefined : 0} onFocus={onFocus} onKeyDown={ro ? undefined : onKey}
+    aria-keyshortcuts={ro ? undefined : 'Control+Enter Meta+Enter'} />;
+  const Tag = ({ heading_1: 'h1', heading_2: 'h2', heading_3: 'h3' } as const)[b.type] || 'div';
+  const textbox = !ro && Tag === 'div';
   return (
     <div className={`blk blk-${b.type} ${b.type === 'callout' ? b.properties?.calloutType || 'info' : ''}`}>
       {b.type === 'bullet_list' && <span className="mark">•</span>}
       {b.type === 'numbered_list' && <span className="mark">{n}.</span>}
       {b.type === 'checklist' && <input type="checkbox" disabled={ro} checked={!!b.properties?.checked} onChange={onCheck} aria-label="Done" />}
-      <Tag ref={ref} data-b={b.id} className={`txt ${b.type === 'checklist' && b.properties?.checked ? 'done' : ''}`} data-ph={b.type.startsWith('heading') ? 'Heading' : 'Type / for blocks'}
+      <Tag ref={ref} data-b={b.id} className={`txt ${b.type === 'checklist' && b.properties?.checked ? 'done' : ''}`} data-ph={b.type.startsWith('heading') ? 'Heading' : b.type === 'paragraph' ? 'Type / for blocks' : 'Type here'}
         contentEditable={ro ? false : 'plaintext-only'} suppressContentEditableWarning spellCheck
-        onInput={ro ? undefined : e => onInput(e.currentTarget)} onKeyDown={ro ? undefined : onKey} onFocus={onFocus} />
-      {here.map(p => <span key={p.userId} className="who" style={{ background: p.color }}>{p.name.split(' ')[0]}</span>)}
+        role={textbox ? 'textbox' : undefined} aria-label={textbox ? `${TYPES.find(([type]) => type === b.type)?.[1]} block` : undefined} aria-multiline={textbox || undefined}
+        aria-controls={menuOpen ? menuId(b.id) : undefined} aria-activedescendant={activeOption} aria-autocomplete={!ro && b.type === 'paragraph' ? 'list' : undefined}
+        aria-keyshortcuts={ro ? undefined : 'Control+Enter Meta+Enter'}
+        onInput={ro ? undefined : e => {
+          const length = expectedLength.current;
+          expectedLength.current = undefined;
+          onInput(e.currentTarget, e.nativeEvent as InputEvent, length);
+        }} onKeyDown={ro ? undefined : onKey} onFocus={onFocus} onBlur={onDismiss} onPointerDown={onDismiss}
+        onCompositionStart={ro ? undefined : e => onCompose(e.currentTarget)} onCompositionEnd={e => onCommit(e.currentTarget)} />
+      {here.map(p => <span key={p.userId} className="who" style={{ borderInlineStartColor: p.color }}>{p.name.split(' ')[0]}</span>)}
     </div>
   );
 }
 
-export default function Editor({ pageId, ws, user, go, dirty, socket }: {
+export type EditorProps = {
   pageId: string; ws: Workspace; user: UserSummary; go: (p: string) => void; dirty: MutableRefObject<boolean>; socket: Socket;
-}) {
+};
+
+export default function Editor(props: EditorProps) {
+  const [mode, setMode] = useState<'loading' | 'plain' | 'rich' | 'error'>('loading');
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    api.get<PageBlockEditingCapabilities>(`/pages/${props.pageId}/blocks/capabilities`).then(
+      result => { if (alive) setMode(result.atomicEdits ? 'rich' : 'plain'); },
+      () => { if (alive) setMode('error'); }
+    );
+    return () => { alive = false; };
+  }, [props.pageId, attempt]);
+
+  if (mode === 'rich') return <Suspense fallback={<div className="doc"><p role="status" className="empty">Loading editor...</p></div>}><RichNoteEditor {...props} /></Suspense>;
+  if (mode === 'plain') return <LegacyEditor {...props} />;
+  return <div className="doc">{mode === 'error'
+    ? <><p role="alert">Could not open this note.</p><button className="btn ghost" onClick={() => { setMode('loading'); retry(n => n + 1); }}>Retry page</button></>
+    : <p role="status" className="empty">Loading page...</p>}</div>;
+}
+
+function LegacyEditor({ pageId, ws, user, go, dirty, socket }: EditorProps) {
   const [page, setPage] = useState<Page | null>(null), [blocks, setBlocks] = useState<BlockT[]>([]), [people, setPeople] = useState<UserPresence[]>([]);
   const [menu, setMenu] = useState<{ id: string; q: string; i: number } | null>(null), [note, setNote] = useState('');
   const [live, setLive] = useState<'Offline' | 'Joining...' | 'Live'>('Offline');
   const [loadError, setLoadError] = useState(''), [loadAttempt, retryLoad] = useState(0);
   const [drafts, setDrafts] = useState<ReadonlyMap<string, BlockDraft>>(new Map());
+  const [composingBlock, setComposingBlock] = useState<BlockT | null>(null);
+  const [adding, setAdding] = useState(false);
   const [known] = useState(() => createPageBlocks(pageId, ws.id));
-  const focus = useRef<string | null>(null);
+  const composing = useRef<BlockT | null>(null);
+  const doc = useRef<HTMLElement>(null);
+  const focus = useRef<{ id: string; from: Element | null } | null>(null);
   const ro = !ws.role || ws.role === 'guest' || ws.isArchived;
 
   const apply = (block: BlockT, removed = false) => {
@@ -50,18 +109,26 @@ export default function Editor({ pageId, ws, user, go, dirty, socket }: {
   const [saves] = useState(() => createBlockDrafts(
     (id, body) => api.patch<BlockT>(`/blocks/${id}`, body),
     apply,
-    next => { dirty.current = next.size > 0; setDrafts(next); }
+    next => { dirty.current = next.size > 0 || !!composing.current; setDrafts(next); }
   ));
 
   useEffect(() => () => { saves.dispose(); dirty.current = false; }, [saves, dirty]);
 
   const hasDrafts = drafts.size > 0;
+  const unsaved = hasDrafts || !!composingBlock;
   useEffect(() => {
-    if (!hasDrafts) return;
+    if (!unsaved) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
     addEventListener('beforeunload', warn);
     return () => removeEventListener('beforeunload', warn);
-  }, [hasDrafts]);
+  }, [unsaved]);
+
+  useLayoutEffect(() => {
+    if ((!ro && page) || !composing.current) return;
+    composing.current = null;
+    setComposingBlock(null);
+    dirty.current = hasDrafts;
+  }, [ro, page, hasDrafts, dirty]);
 
   useEffect(() => {
     let alive = true, fetchId = 0, joinId = 0;
@@ -129,15 +196,42 @@ export default function Editor({ pageId, ws, user, go, dirty, socket }: {
     };
   }, [pageId, ws.id, socket, loadAttempt]);
 
-  useEffect(() => { if (focus.current) { const el = q(focus.current); if (el) { toEnd(el); focus.current = null; } } }, [blocks, drafts]);
+  useLayoutEffect(() => {
+    const request = focus.current;
+    if (!request) return;
+    focus.current = null;
+    const active = document.activeElement;
+    if (composing.current || (active !== request.from && (request.from?.isConnected || active !== document.body))) return;
+    const el = doc.current?.querySelector<HTMLElement>(`[data-b="${CSS.escape(request.id)}"]`);
+    if (!el || el === active) return;
+    el.focus();
+    if (!el.isContentEditable) return;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+    const selection = getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }, [blocks, drafts, adding]);
 
-  const add = async (after, type = 'paragraph') => {
+  const add = async (after: string | null, type: BlockT['type'] = 'paragraph') => {
+    if (ro || adding || composing.current) return;
+    const from = document.activeElement;
+    const selection = getSelection();
+    const anchor = (from as HTMLElement | null)?.isContentEditable ? selection?.anchorNode : null;
+    const offset = selection?.anchorOffset;
+    setAdding(true);
     try {
       const nb = await api.post<BlockT>(`/pages/${pageId}/blocks`, { type, content: '', properties: type === 'checklist' ? { checked: false } : {}, ...(after ? { afterBlockId: after } : {}) });
-      focus.current = nb.id; apply(nb);
+      if (document.activeElement === from && (!anchor || (selection?.isCollapsed && selection.anchorNode === anchor && selection.anchorOffset === offset))) {
+        focus.current = { id: nb.id, from };
+      }
+      apply(nb);
+      setNote('');
     } catch (e) { setNote(e.message); }
+    finally { setAdding(false); }
   };
-  const remove = async (block: BlockT) => {
+  const remove = async (block: BlockT, el: HTMLElement, next?: BlockT) => {
     if (drafts.has(block.id)) {
       void saves.flush(block.id);
       setNote('Finish saving or discard the draft before removing this block.');
@@ -145,39 +239,84 @@ export default function Editor({ pageId, ws, user, go, dirty, socket }: {
     }
     try {
       const { version } = await api.del<{ version: number }>(`/blocks/${block.id}?expectedVersion=${block.version}`);
+      if (next) focus.current = { id: next.id, from: el };
       apply({ ...block, version }, true);
       setNote('');
     } catch (e) { if (e.details?.currentBlock) apply(e.details.currentBlock); setNote(e.message); }
   };
   const pick = (block: BlockT, type: BlockT['type']) => {
-    setMenu(null); const el = q(block.id); if (el) el.textContent = '';
+    if (ro || composing.current || menu?.id !== block.id) return;
+    const el = doc.current?.querySelector<HTMLElement>(`[data-b="${CSS.escape(block.id)}"]`);
+    if (!el || !caretAtEnd(el) || readEditorText(el).toLowerCase() !== `/${menu.q}`) return;
+    setMenu(null);
+    focus.current = { id: block.id, from: el };
     saves.edit(block, { type, content: '', properties: type === 'checklist' ? { checked: false } : {} });
-    if (type === 'divider') add(block.id); else focus.current = block.id;
   };
-  const items = m => TYPES.filter(([t, l]) => `${l} ${t}`.toLowerCase().includes(m.q));
-  const onInput = (b: BlockT, el: HTMLElement) => {
-    const t = el.textContent;
-    if (t.startsWith('/')) { setMenu({ id: b.id, q: t.slice(1).toLowerCase(), i: 0 }); return; }
-    if (menu) setMenu(null);
-    saves.edit(b, { content: t }, 500);
+  const dismiss = (id: string) => setMenu(current => current?.id === id ? null : current);
+  const onInput = (b: BlockT, el: HTMLElement, event: InputEvent, expectedLength?: number) => {
+    if (composing.current?.id === b.id || event.isComposing) return;
+    const text = readEditorText(el, expectedLength);
+    if (text !== b.content) saves.edit(b, { content: text }, 500);
+    const opens = event.inputType === 'insertText' && event.data === '/' && text === '/';
+    const editsQuery = menu?.id === b.id && (event.inputType === 'insertText' || /^delete(?:Content|Word)/.test(event.inputType));
+    if (b.type === 'paragraph' && (opens || editsQuery) && /^\/[^/\n]*$/.test(text) && caretAtEnd(el)) {
+      setMenu({ id: b.id, q: text.slice(1).toLowerCase(), i: 0 });
+    } else dismiss(b.id);
   };
-  const displayed = hasDrafts ? sort([...blocks.filter(block => !drafts.has(block.id)), ...[...drafts.values()].map(blockWithDraft)]) : blocks;
-  const onKey = (e, b, i) => {
-    const el = e.currentTarget, t = el.textContent;
-    if (menu?.id === b.id) {
-      const list = items(menu);
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setMenu({ ...menu, i: (menu.i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % Math.max(list.length, 1) }); return; }
-      if (e.key === 'Enter') { e.preventDefault(); if (list[menu.i]) pick(b, list[menu.i][0]); return; }
-      if (e.key === 'Escape') { setMenu(null); el.textContent = b.content; return; }
-    }
-    if (e.key === 'Enter' && !e.shiftKey && b.type !== 'code_block') {
+  const onCompose = (b: BlockT, el: HTMLElement) => {
+    const start = { ...b, content: readEditorText(el) };
+    composing.current = start;
+    setComposingBlock(start);
+    dirty.current = true;
+    setMenu(null);
+  };
+  const onCommit = (b: BlockT, el: HTMLElement) => {
+    const start = composing.current;
+    if (start?.id !== b.id) return;
+    composing.current = null;
+    setComposingBlock(null);
+    dirty.current = hasDrafts;
+    const content = readEditorText(el);
+    if (ro || content === start.content || content === b.content) return;
+    const latest = known.list().find(block => block.id === b.id);
+    // Reuse a newer acknowledgement only if it still represents the text the IME started with.
+    saves.edit(latest?.content === start.content && latest.type === start.type ? latest : start, { content }, 500);
+    if (!latest) saves.deleted(b.id);
+  };
+  let displayed = hasDrafts ? sort([...blocks.filter(block => !drafts.has(block.id)), ...[...drafts.values()].map(blockWithDraft)]) : blocks;
+  if (composingBlock && !displayed.some(block => block.id === composingBlock.id)) displayed = sort([...displayed, composingBlock]);
+  const onKey = (e: KeyboardEvent<HTMLElement>, b: BlockT, i: number) => {
+    if (e.defaultPrevented || composing.current || composingKey(e)) return;
+    const el = e.currentTarget;
+    if (menu?.id === b.id && e.key === 'Escape') { e.preventDefault(); dismiss(b.id); return; }
+    if (e.altKey || e.shiftKey || (e.key !== 'Enter' && (e.ctrlKey || e.metaKey))) return;
+    const divider = b.type === 'divider';
+    const selection = getSelection();
+    if (!divider && (!selection?.isCollapsed || !el.contains(selection.anchorNode))) return;
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
-      if (LISTY.includes(b.type) && !t) { focus.current = b.id; saves.edit(b, { type: 'paragraph', properties: {} }); return; }
-      void saves.flush(b.id); add(b.id, LISTY.includes(b.type) ? b.type : 'paragraph');
-    } else if (e.key === 'Backspace' && !t && displayed.length > 1) {
-      e.preventDefault(); if (!drafts.has(b.id)) focus.current = (displayed[i - 1] || displayed[1]).id; void remove(b);
-    } else if (e.key === 'ArrowUp' && caretAt(el, false) && displayed[i - 1]) { e.preventDefault(); toEnd(q(displayed[i - 1].id)); }
-    else if (e.key === 'ArrowDown' && caretAt(el, true) && displayed[i + 1]) { e.preventDefault(); q(displayed[i + 1].id)?.focus(); }
+      if (!e.repeat) { dismiss(b.id); void add(b.id); }
+      return;
+    }
+    if (menu?.id === b.id) {
+      const list = items(menu.q);
+      if (list.length && caretAtEnd(el)) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setMenu({ ...menu, i: (menu.i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length }); const active = document.getElementById(optionId(b.id, list[menu.i][0])); active?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); return; }
+        if (e.key === 'Enter' && list[menu.i]) { e.preventDefault(); if (!e.repeat) pick(b, list[menu.i][0]); return; }
+      }
+      if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'].includes(e.key)) dismiss(b.id);
+    }
+    if (e.key === 'Enter' && !divider && b.type !== 'code_block') {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (LISTY.includes(b.type) && !readEditorText(el)) { saves.edit(b, { type: 'paragraph', properties: {} }); return; }
+      void saves.flush(b.id);
+      void add(b.id, LISTY.includes(b.type) ? b.type : 'paragraph');
+    } else if ((divider && (e.key === 'Backspace' || e.key === 'Delete'))
+      || (e.key === 'Backspace' && displayed.length > 1 && !readEditorText(el))) {
+      e.preventDefault();
+      if (!e.repeat) void remove(b, el, displayed[i - 1] ?? displayed[i + 1]);
+    }
   };
   const saveTitle = () => { const v = page.title.trim(); if (v && !ro) api.patch(`/pages/${pageId}`, { title: v }).catch(e => setNote(e.message)); };
   const trash = () => api.del(`/pages/${pageId}`).then(() => go('/')).catch(e => setNote(e.message));
@@ -190,12 +329,12 @@ export default function Editor({ pageId, ws, user, go, dirty, socket }: {
   return (<>
     <header className="topbar">
       <span className="crumb">{ws.name} / <b>{page.title}</b></span>
-      <span className="saved" aria-live="polite">{blockSaveStatus(drafts)}</span>
+      <span className="saved" aria-live="polite">{composingBlock && !hasDrafts ? 'Unsaved block changes' : blockSaveStatus(drafts)}</span>
       <span className="presence"><span className={live === 'Live' ? 'live' : 'off'}>{live}</span>
-        {people.map(p => <span key={p.userId} className="av" style={{ background: p.color }} title={p.name + (p.userId === user.id ? ' (you)' : '')}>{p.name[0]}</span>)}</span>
-      {!ro && <button className="btn ghost" disabled={hasDrafts} onClick={trash}>Move to trash</button>}
+        {people.map(p => <span key={p.userId} className="av" style={{ borderColor: p.color }} role="img" aria-label={p.name + (p.userId === user.id ? ' (you)' : '')} title={p.name}>{p.name[0]}</span>)}</span>
+      {!ro && <button className="btn ghost" disabled={unsaved} onClick={trash}>Move to trash</button>}
     </header>
-    <article className="doc">
+    <article className="doc" ref={doc}>
       <input className="title" value={page.title} readOnly={ro} aria-label="Page title" onChange={e => setPage({ ...page, title: e.target.value })} onBlur={saveTitle} />
       {loadError && <><p className="err" role="alert">Could not refresh this page. {loadError}</p><button className="btn ghost" onClick={retry}>Retry page</button></>}
       {note && <p className="err" role="alert">{note}</p>}
@@ -203,13 +342,23 @@ export default function Editor({ pageId, ws, user, go, dirty, socket }: {
         const draft = drafts.get(b.id);
         const issue = draft?.issue;
         const latest = issue === 'conflict' ? blocks.find(block => block.id === b.id) : undefined;
+        const composingHere = composingBlock?.id === b.id;
+        const editable = !ro && (issue !== 'deleted' || composingHere);
+        const open = menu?.id === b.id && editable && !composingHere && b.type === 'paragraph';
+        const choices = open ? items(menu.q) : [];
+        const activeOption = choices[menu?.i]?.[0];
         n = b.type === 'numbered_list' ? n + 1 : 0;
         return (<div key={b.id} className="row">
-          <Block b={b} n={n} ro={ro || issue === 'deleted'} here={people.filter(p => p.activeBlockId === b.id && p.userId !== user.id)}
-            onInput={el => onInput(b, el)} onKey={e => onKey(e, b, i)}
+          <Block b={composingHere ? composingBlock : b} n={n} ro={!editable} composing={composingHere} here={people.filter(p => p.activeBlockId === b.id && p.userId !== user.id)}
+            menuOpen={open} activeOption={activeOption && optionId(b.id, activeOption)}
+            onInput={(el, event, length) => onInput(b, el, event, length)} onKey={e => onKey(e, b, i)}
+            onDismiss={() => dismiss(b.id)} onCompose={el => onCompose(b, el)} onCommit={el => onCommit(b, el)}
             onFocus={() => { if (live === 'Live') socket.volatile.emit('client:cursor_move', { pageId, blockId: b.id, cursorOffset: 0 }); }}
-            onCheck={() => saves.edit(b, { properties: { ...b.properties, checked: !b.properties?.checked } })} onGone={() => remove(b)} />
-          {menu?.id === b.id && !ro && issue !== 'deleted' && <ul className="menu" role="listbox">{items(menu).map(([t, l], j) => <li key={t} role="option" aria-selected={j === menu.i} className={j === menu.i ? 'on' : ''} onMouseDown={e => { e.preventDefault(); pick(b, t); }}>{l}</li>)}{!items(menu).length && <li className="dim">No blocks match</li>}</ul>}
+            onCheck={() => saves.edit(b, { properties: { ...b.properties, checked: !b.properties?.checked } })} />
+          {open && (choices.length ? <ul className="menu" id={menuId(b.id)} role="listbox" aria-label="Block type">{choices.map(([t, l], j) =>
+            <li key={t} id={optionId(b.id, t)} role="option" aria-selected={j === menu.i} className={j === menu.i ? 'on' : ''}
+              onMouseDown={e => { if (e.button === 0) e.preventDefault(); }} onClick={() => pick(b, t)}>{l}</li>)}</ul>
+            : <div className="menu dim" id={menuId(b.id)} role="status">No blocks match</div>)}
           {issue && <div className="save-issue">
             <p role="alert">{issue === 'conflict' ? 'This block changed elsewhere. Your draft is still here.'
               : issue === 'deleted' ? 'This block was removed. Copy your draft before dismissing it.'
@@ -223,9 +372,9 @@ export default function Editor({ pageId, ws, user, go, dirty, socket }: {
           </div>}
         </div>);
       })}
-      {!ro && (blocks.length
-        ? <div className="tail" onClick={() => blocks.at(-1).content || blocks.at(-1).type !== 'paragraph' ? add(blocks.at(-1).id) : toEnd(q(blocks.at(-1).id))} />
-        : <button className="start" onClick={() => add(null)}>Click here to start writing</button>)}
+      {!ro && <button type="button" className="start" aria-disabled={adding || undefined} onClick={() => add(null)}>
+        {displayed.length ? 'Add block' : 'Click here to start writing'}
+      </button>}
     </article>
   </>);
 }
