@@ -226,22 +226,36 @@ export async function createDatabaseRow(
   return toDatabaseRowDto(created.toObject() as DatabaseRowLean);
 }
 
+async function requireDatabase(databaseId: string, userId: string, permission: Parameters<typeof assertWorkspaceAccess>[2]): Promise<DatabaseLean> {
+  if (!mongoose.Types.ObjectId.isValid(databaseId)) {
+    throw new AppError('Invalid database ID format', 400, 'VALIDATION_ERROR');
+  }
+
+  const database = await DatabaseModel.findById(databaseId).lean<DatabaseLean>().exec();
+  if (!database || database.isDeleted) {
+    throw new AppError('Database not found', 404, 'DATABASE_NOT_FOUND');
+  }
+
+  await assertWorkspaceAccess(String(database.workspaceId), userId, permission);
+  return database;
+}
+
 export async function updateDatabaseRow(
   databaseId: string,
   rowId: string,
   userId: string,
   input: UpdateDatabaseRowBody
 ): Promise<DatabaseRow> {
-  if (!mongoose.Types.ObjectId.isValid(databaseId) || !mongoose.Types.ObjectId.isValid(rowId)) {
+  if (!mongoose.Types.ObjectId.isValid(rowId)) {
     throw new AppError('Invalid ID format', 400, 'VALIDATION_ERROR');
   }
+
+  await requireDatabase(databaseId, userId, WORKSPACE_PERMISSIONS.EDIT_CONTENT);
 
   const existing = await DatabaseRowModel.findById(rowId).lean<DatabaseRowLean>().exec();
   if (!existing || existing.isDeleted || String(existing.databaseId) !== databaseId) {
     throw new AppError('Row not found', 404, 'DATABASE_ROW_NOT_FOUND');
   }
-
-  await assertWorkspaceAccess(databaseId, userId, WORKSPACE_PERMISSIONS.EDIT_CONTENT);
 
   const updateFields: Record<string, unknown> = { updatedBy: userId };
   if (input.properties !== undefined) updateFields.properties = input.properties;
@@ -265,16 +279,16 @@ export async function deleteDatabaseRow(
   rowId: string,
   userId: string
 ): Promise<void> {
-  if (!mongoose.Types.ObjectId.isValid(databaseId) || !mongoose.Types.ObjectId.isValid(rowId)) {
+  if (!mongoose.Types.ObjectId.isValid(rowId)) {
     throw new AppError('Invalid ID format', 400, 'VALIDATION_ERROR');
   }
+
+  await requireDatabase(databaseId, userId, WORKSPACE_PERMISSIONS.EDIT_CONTENT);
 
   const existing = await DatabaseRowModel.findById(rowId).lean<DatabaseRowLean>().exec();
   if (!existing || existing.isDeleted || String(existing.databaseId) !== databaseId) {
     throw new AppError('Row not found', 404, 'DATABASE_ROW_NOT_FOUND');
   }
-
-  await assertWorkspaceAccess(databaseId, userId, WORKSPACE_PERMISSIONS.EDIT_CONTENT);
 
   await DatabaseRowModel.findByIdAndUpdate(
     rowId,
@@ -287,16 +301,7 @@ export async function createDatabaseView(
   userId: string,
   input: CreateDatabaseViewBody
 ): Promise<DatabaseView> {
-  if (!mongoose.Types.ObjectId.isValid(databaseId)) {
-    throw new AppError('Invalid database ID format', 400, 'VALIDATION_ERROR');
-  }
-
-  const database = await DatabaseModel.findById(databaseId).lean<DatabaseLean>().exec();
-  if (!database || database.isDeleted) {
-    throw new AppError('Database not found', 404, 'DATABASE_NOT_FOUND');
-  }
-
-  await assertWorkspaceAccess(String(database.workspaceId), userId, WORKSPACE_PERMISSIONS.EDIT_CONTENT);
+  await requireDatabase(databaseId, userId, WORKSPACE_PERMISSIONS.EDIT_CONTENT);
 
   const created = await DatabaseViewModel.create({
     databaseId,
@@ -317,16 +322,16 @@ export async function updateDatabaseView(
   userId: string,
   input: Partial<CreateDatabaseViewBody>
 ): Promise<DatabaseView> {
-  if (!mongoose.Types.ObjectId.isValid(databaseId) || !mongoose.Types.ObjectId.isValid(viewId)) {
+  if (!mongoose.Types.ObjectId.isValid(viewId)) {
     throw new AppError('Invalid ID format', 400, 'VALIDATION_ERROR');
   }
 
+  await requireDatabase(databaseId, userId, WORKSPACE_PERMISSIONS.EDIT_CONTENT);
+
   const existing = await DatabaseViewModel.findById(viewId).lean<DatabaseViewLean>().exec();
-  if (!existing || String(existing.databaseId) !== databaseId) {
+  if (!existing || existing.isDeleted || String(existing.databaseId) !== databaseId) {
     throw new AppError('View not found', 404, 'DATABASE_VIEW_NOT_FOUND');
   }
-
-  await assertWorkspaceAccess(databaseId, userId, WORKSPACE_PERMISSIONS.EDIT_CONTENT);
 
   const updateFields: Record<string, unknown> = { updatedBy: userId };
   if (input.name !== undefined) updateFields.name = input.name.trim();
@@ -351,16 +356,16 @@ export async function deleteDatabaseView(
   viewId: string,
   userId: string
 ): Promise<void> {
-  if (!mongoose.Types.ObjectId.isValid(databaseId) || !mongoose.Types.ObjectId.isValid(viewId)) {
+  if (!mongoose.Types.ObjectId.isValid(viewId)) {
     throw new AppError('Invalid ID format', 400, 'VALIDATION_ERROR');
   }
 
+  await requireDatabase(databaseId, userId, WORKSPACE_PERMISSIONS.EDIT_CONTENT);
+
   const existing = await DatabaseViewModel.findById(viewId).lean<DatabaseViewLean>().exec();
-  if (!existing || String(existing.databaseId) !== databaseId) {
+  if (!existing || existing.isDeleted || String(existing.databaseId) !== databaseId) {
     throw new AppError('View not found', 404, 'DATABASE_VIEW_NOT_FOUND');
   }
-
-  await assertWorkspaceAccess(databaseId, userId, WORKSPACE_PERMISSIONS.EDIT_CONTENT);
 
   await DatabaseViewModel.findByIdAndUpdate(
     viewId,

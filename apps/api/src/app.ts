@@ -7,6 +7,7 @@ import { config, parseAllowedOrigins } from './config/index.js';
 import { authRouter } from './modules/auth/auth.router.js';
 import { blocksRouter, pageBlocksRouter } from './modules/blocks/blocks.router.js';
 import { blockCommentsRouter, commentsRouter } from './modules/comments/comments.router.js';
+import { databasesRouter, workspaceDatabasesRouter } from './modules/databases/databases.router.js';
 import { healthRouter, readinessHandler } from './modules/health/health.router.js';
 import { pageExportsRouter } from './modules/exports/exports.router.js';
 import { pageImportsRouter } from './modules/imports/imports.router.js';
@@ -83,6 +84,7 @@ export function createApp(): Application {
   apiV1Router.use('/users', usersRouter);
   // Mount per-route-auth workspace subrouters before workspacesRouter so requireAuth runs once per request.
   apiV1Router.use('/workspaces', workspacePagesRouter);
+  apiV1Router.use('/workspaces', workspaceDatabasesRouter);
   apiV1Router.use('/workspaces', workspaceSearchRouter);
   apiV1Router.use('/workspaces', workspacesRouter);
   // Mount per-route-auth page subrouters before pagesRouter so requireAuth runs once per /pages* request.
@@ -99,6 +101,7 @@ export function createApp(): Application {
   apiV1Router.use('/share-links', shareLinksRouter);
   apiV1Router.use('/versions', versionsRouter);
   apiV1Router.use('/notifications', notificationsRouter);
+  apiV1Router.use('/databases', databasesRouter);
   apiV1Router.use('/integrations', integrationsRouter);
 
   // Mount API v1 router
