@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BlockPropertiesSchema, BlockTypeEnum } from '@conote/contracts';
+import { BlockPropertiesSchema, BlockTypeEnum, PageBlockBatchSchema } from '@conote/contracts';
 import { isValidOrderKey } from './fractionalOrder.js';
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
@@ -64,6 +64,22 @@ const SafeBlockPropertiesSchema = z
       });
     }
   });
+
+export const PageBlockBatchBodySchema = z.unknown().superRefine((input, ctx) => {
+  const edits = (input as { edits?: unknown } | null | undefined)?.edits;
+  if (!Array.isArray(edits)) return;
+
+  // Check raw keys before the contract's object parser can drop them.
+  for (const [index, edit] of edits.entries()) {
+    if (!edit || typeof edit !== 'object' || !('properties' in edit)) continue;
+    const result = SafeBlockPropertiesSchema.safeParse(edit.properties);
+    if (!result.success) {
+      for (const issue of result.error.issues) {
+        ctx.addIssue({ ...issue, path: ['edits', index, 'properties', ...issue.path] });
+      }
+    }
+  }
+}).pipe(PageBlockBatchSchema);
 
 const OrderKeySchema = z
   .string()
