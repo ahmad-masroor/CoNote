@@ -56,7 +56,8 @@ const versionSnapshotSchema = new Schema<VersionSnapshotDocument>(
   },
   {
     collection: 'version_snapshots',
-    timestamps: { createdAt: true, updatedAt: false }
+    timestamps: { createdAt: true, updatedAt: false },
+    minimize: false
   }
 );
 

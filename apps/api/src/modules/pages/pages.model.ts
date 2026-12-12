@@ -9,6 +9,7 @@ export interface PageDocument extends Document<Types.ObjectId> {
   icon: string | null;
   coverUrl: string | null;
   orderIndex: number;
+  blockEditRevision: number;
   isDeleted: boolean;
   deletedAt: Date | null;
   createdBy: Types.ObjectId;
@@ -47,6 +48,10 @@ const pageSchema = new Schema<PageDocument>(
       type: Number,
       default: 0,
       min: 0
+    },
+    blockEditRevision: {
+      type: Number,
+      default: 0
     },
     isDeleted: {
       type: Boolean,

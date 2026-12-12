@@ -3,8 +3,10 @@ import { createApiRateLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth } from '../../middleware/requireAuth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
+  applyPageBlockBatchHandler,
   createBlockHandler,
   deleteBlockHandler,
+  getPageBlockEditingCapabilitiesHandler,
   listPageBlocksHandler,
   moveBlockHandler,
   updateBlockHandler
@@ -15,6 +17,7 @@ import {
   DeleteBlockBodySchema,
   DeleteBlockQuerySchema,
   MoveBlockBodySchema,
+  PageBlockBatchBodySchema,
   PageBlocksParamSchema,
   UpdateBlockBodySchema
 } from './blocks.schema.js';
@@ -43,6 +46,22 @@ export function createPageBlocksRouter(options?: BlocksRouterRateLimitOptions): 
     limiter,
     validateRequest({ params: PageBlocksParamSchema, body: CreateBlockBodySchema }),
     createBlockHandler
+  );
+
+  router.get(
+    '/:id/blocks/capabilities',
+    requireAuth,
+    limiter,
+    validateRequest({ params: PageBlocksParamSchema }),
+    getPageBlockEditingCapabilitiesHandler
+  );
+
+  router.post(
+    '/:id/blocks/batch',
+    requireAuth,
+    limiter,
+    validateRequest({ params: PageBlocksParamSchema, body: PageBlockBatchBodySchema }),
+    applyPageBlockBatchHandler
   );
 
   return router;
