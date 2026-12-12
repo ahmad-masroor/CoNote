@@ -5,10 +5,12 @@ import { app } from './app.js';
 import { config } from './config/index.js';
 import { connectDatabase, disconnectDatabase } from './db/connection.js';
 import { createRealtimeGateway } from './modules/realtime/socket.server.js';
+import { attachYjsServer } from './modules/realtime/yjs-server.js';
 import { createServerLifecycle } from './server-lifecycle.js';
 
 const httpServer = http.createServer(app);
 const realtimeGateway = createRealtimeGateway(httpServer);
+const yjsGateway = attachYjsServer(httpServer);
 
 export const io = realtimeGateway.io;
 
@@ -39,7 +41,9 @@ const lifecycle = createServerLifecycle({
   connectDatabase,
   disconnectDatabase,
   listen,
-  close: () => realtimeGateway.close()
+  close: async () => {
+    await Promise.all([realtimeGateway.close(), yjsGateway.close()]);
+  }
 });
 
 export const startServer = lifecycle.start;
