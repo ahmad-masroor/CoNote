@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Block as BlockT, Page, UserPresence, UserSummary, Workspace } from '@conote/contracts';
-import { api, getSocket } from './api';
+import { api, getSocket, YJS_WS_URL } from './api';
+import { YjsEditor, type YjsPresenceUser } from './yjs-editor';
 
 const TYPES = [['paragraph', 'Text'], ['heading_1', 'Heading 1'], ['heading_2', 'Heading 2'], ['heading_3', 'Heading 3'], ['bullet_list', 'Bulleted list'], ['numbered_list', 'Numbered list'], ['checklist', 'To-do'], ['code_block', 'Code'], ['quote', 'Quote'], ['callout', 'Callout'], ['divider', 'Divider']];
 const LISTY = ['bullet_list', 'numbered_list', 'checklist'];
@@ -29,8 +30,10 @@ function Block({ b, n, ro, here, onInput, onKey, onFocus, onCheck, onGone }) {
 
 export default function Editor({ pageId, ws, user, go }: { pageId: string; ws: Workspace; user: UserSummary; go: (p: string) => void }) {
   const [page, setPage] = useState<Page | null>(null), [blocks, setBlocks] = useState<BlockT[]>([]), [people, setPeople] = useState<UserPresence[]>([]);
+  const [yjsCursors, setYjsCursors] = useState<YjsPresenceUser[]>([]);
   const [menu, setMenu] = useState<{ id: string; q: string; i: number } | null>(null), [note, setNote] = useState(''), [live, setLive] = useState(false);
   const ver = useRef<Record<string, number>>({}), focus = useRef<string | null>(null), timers = useRef<Record<string, { t: any; run: () => void }>>({}), chain = useRef<Record<string, Promise<void>>>({});
+  const yjsRef = useRef<YjsEditor | null>(null);
   const ro = ws.role === 'guest';
 
   const apply = e => {
@@ -68,6 +71,24 @@ export default function Editor({ pageId, ws, user, go }: { pageId: string; ws: W
       Object.entries(h).forEach(([k, f]) => s.off(k, f)); s.off('connect', onConnect);
     };
   }, [pageId, ws.id]);
+
+  useEffect(() => {
+    const colors = ['#9f351f', '#315d4a', '#7c4dff', '#b45309', '#0369a1'];
+    const colorIndex = Math.abs(user.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0)) % colors.length;
+    const client = new YjsEditor({
+      docId: pageId,
+      wsUrl: YJS_WS_URL,
+      userId: user.id,
+      userName: user.fullName,
+      userColor: user.color || colors[colorIndex],
+      onAwarenessChange: setYjsCursors
+    });
+    yjsRef.current = client;
+    return () => {
+      client.dispose();
+      yjsRef.current = null;
+    };
+  }, [pageId, user.id, user.fullName, user.color]);
 
   useEffect(() => { if (focus.current) { const el = q(focus.current); if (el) { toEnd(el); focus.current = null; } } }, [blocks]);
 
@@ -139,14 +160,34 @@ export default function Editor({ pageId, ws, user, go }: { pageId: string; ws: W
         {people.map(p => <span key={p.userId} className="av" style={{ background: p.color }} title={p.name + (p.userId === user.id ? ' (you)' : '')}>{p.name[0]}</span>)}</span>
       {!ro && <button className="btn ghost" onClick={trash}>Move to trash</button>}
     </header>
-    <article className="doc">
+    <article
+      className="doc"
+      onMouseMove={e => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        yjsRef.current?.setCursorPosition(e.clientX - rect.left, e.clientY - rect.top);
+      }}
+    >
+      {yjsCursors
+        .filter(c => c.cursor && c.userId !== user.id)
+        .map(c => (
+          <div
+            key={c.clientId}
+            className="yjs-cursor"
+            style={{ left: c.cursor!.x, top: c.cursor!.y, borderColor: c.color }}
+          >
+            <span className="yjs-cursor-label" style={{ background: c.color }}>{c.name.split(' ')[0]}</span>
+          </div>
+        ))}
       <input className="title" value={page.title} readOnly={ro} aria-label="Page title" onChange={e => setPage({ ...page, title: e.target.value })} onBlur={saveTitle} />
       {blocks.map((b, i) => {
         n = b.type === 'numbered_list' ? n + 1 : 0;
         return (<div key={b.id} className="row">
           <Block b={b} n={n} ro={ro} here={people.filter(p => p.activeBlockId === b.id && p.userId !== user.id)}
             onInput={el => onInput(b, el)} onKey={e => onKey(e, b, i)}
-            onFocus={() => getSocket()?.emit('client:cursor_move', { pageId, blockId: b.id, cursorOffset: 0 })}
+            onFocus={() => {
+              getSocket()?.emit('client:cursor_move', { pageId, blockId: b.id, cursorOffset: 0 });
+              yjsRef.current?.setActiveBlock(b.id);
+            }}
             onCheck={() => patch(b.id, { properties: { ...b.properties, checked: !b.properties?.checked } })} onGone={() => remove(b.id)} />
           {menu?.id === b.id && <ul className="menu" role="listbox">{items(menu).map(([t, l], j) => <li key={t} role="option" aria-selected={j === menu.i} className={j === menu.i ? 'on' : ''} onMouseDown={e => { e.preventDefault(); pick(b.id, t); }}>{l}</li>)}{!items(menu).length && <li className="dim">No blocks match</li>}</ul>}
         </div>);

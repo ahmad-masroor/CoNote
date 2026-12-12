@@ -64,6 +64,9 @@ h1.txt{font-size:32px;font-weight:800;letter-spacing:-.02em;line-height:1.2;marg
 .blk-callout{padding:14px 16px;margin:6px 0;background:var(--lime);border-left:4px solid var(--ink)}.blk-callout.warning,.blk-callout.caution{background:#ffd9cc;border-color:var(--orange)}.blk-callout.tip{background:#d9d2fa;border-color:var(--violet)}
 .blk-div{border:0;border-top:2px solid var(--line);margin:16px 0}
 .who{position:absolute;right:0;top:4px;font-size:11px;font-weight:700;padding:1px 7px;color:var(--ink)}
+.doc{position:relative}
+.yjs-cursor{position:absolute;pointer-events:none;z-index:12;border-left:2px solid;height:18px;transform:translate(-1px,-2px);transition:left .06s linear,top .06s linear}
+.yjs-cursor-label{position:absolute;left:0;top:-18px;font-size:10px;font-weight:700;color:#fff;padding:1px 5px;white-space:nowrap;border-radius:2px}
 .menu{position:absolute;z-index:6;left:0;top:100%;list-style:none;margin:0;padding:6px;background:var(--card);border:1.5px solid var(--ink);min-width:220px;box-shadow:4px 4px 0 var(--ink)}
 .menu li{padding:7px 10px}.menu li.on{background:var(--ink);color:var(--lime)}
 .tail{height:120px;cursor:text}.start{background:none;border:1.5px dashed var(--line);padding:16px;width:100%;color:var(--mute)}
