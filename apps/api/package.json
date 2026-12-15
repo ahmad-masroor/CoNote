@@ -24,9 +24,14 @@
     "express-rate-limit": "^8.7.5",
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.3",
+    "lib0": "^0.2.121",
     "mongoose": "^9.12.3",
     "morgan": "^1.10.0",
     "socket.io": "^4.7.5",
+    "ws": "^8.21.3",
+    "y-protocols": "^1.0.7",
+    "y-websocket": "^3.1.0",
+    "yjs": "^13.6.33",
     "zod": "^3.23.8"
   },
   "devDependencies": {
@@ -38,6 +43,7 @@
     "@types/morgan": "^1.9.9",
     "@types/node": "^22.5.4",
     "@types/supertest": "^6.0.2",
+    "@types/ws": "^8.18.2",
     "socket.io-client": "^4.8.4",
     "supertest": "^7.0.0",
     "tsx": "^4.19.0",

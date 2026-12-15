@@ -1,6 +1,7 @@
 import { io, type Socket } from 'socket.io-client';
 import type { PaginationMeta } from '@conote/contracts';
 const ORIGIN = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+export const YJS_WS_URL = `${ORIGIN.replace(/^http/, 'ws')}/yjs`;
 let token: string | null = null, lost: () => void = () => {}, socket: Socket | null = null, refreshing: Promise<any> | null = null;
 export const onAuthLost = (f: () => void) => (lost = f);
 export function setSession(t: string | null) {

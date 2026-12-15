@@ -1,4 +1,5 @@
 export * from './blocks.js';
+export * from './databases.js';
 export * from './realtime.js';
 export * from './api.js';
 export * from './auth.js';
@@ -10,4 +11,5 @@ export * from './versions.js';
 export * from './search.js';
 export * from './imports.js';
 export * from './exports.js';
+export * from './chat-integrations.js';
 export * from './notifications.js';

@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
 import type { Block as BlockT, BlockOperationType, Page, PageBlockEditingCapabilities, ServerPermissionRevoked, UserPresence, UserSummary, Workspace } from '@conote/contracts';
 import type { Socket } from 'socket.io-client';
-import { api } from './api';
+import { api, YJS_WS_URL } from './api';
 import { blockSaveStatus, blockWithDraft, createBlockDrafts, type BlockDraft } from './blockDrafts';
 import { expectedEditorLength, readEditorText } from './editorText';
 import { createPageBlocks } from './pageBlocks';
+import { YjsEditor, type YjsPresenceUser } from './yjs-editor';
 const RichNoteEditor = lazy(() => import('./RichNoteEditor'));
 
 const TYPES: [BlockT['type'], string][] = [['paragraph', 'Text'], ['heading_1', 'Heading 1'], ['heading_2', 'Heading 2'], ['heading_3', 'Heading 3'], ['bullet_list', 'Bulleted list'], ['numbered_list', 'Numbered list'], ['checklist', 'To-do'], ['code_block', 'Code'], ['quote', 'Quote'], ['callout', 'Callout'], ['divider', 'Divider']];
@@ -68,6 +69,52 @@ export type EditorProps = {
   pageId: string; ws: Workspace; user: UserSummary; go: (p: string) => void; dirty: MutableRefObject<boolean>; socket: Socket;
 };
 
+function YjsCursorOverlay({ pageId, user }: { pageId: string; user: UserSummary }) {
+  const [cursors, setCursors] = useState<YjsPresenceUser[]>([]);
+  const yjsRef = useRef<YjsEditor | null>(null);
+
+  useEffect(() => {
+    if (typeof WebSocket === 'undefined' || import.meta.env.MODE === 'test') return;
+    const colors = ['#9f351f', '#315d4a', '#7c4dff', '#b45309', '#0369a1'];
+    const colorIndex = Math.abs(user.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0)) % colors.length;
+    const client = new YjsEditor({
+      docId: pageId,
+      wsUrl: YJS_WS_URL,
+      userId: user.id,
+      userName: user.fullName,
+      userColor: user.color || colors[colorIndex],
+      onAwarenessChange: setCursors
+    });
+    yjsRef.current = client;
+
+    const onMouseMove = (event: MouseEvent) => {
+      client.setCursorPosition(event.clientX, event.clientY);
+    };
+    window.addEventListener('mousemove', onMouseMove, { passive: true });
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      client.dispose();
+      yjsRef.current = null;
+    };
+  }, [pageId, user.id, user.fullName, user.color]);
+
+  return (
+    <>
+      {cursors
+        .filter(c => c.cursor && c.userId !== user.id)
+        .map(c => (
+          <div
+            key={c.clientId}
+            className="yjs-cursor"
+            style={{ left: c.cursor!.x, top: c.cursor!.y, borderColor: c.color }}
+          >
+            <span className="yjs-cursor-label" style={{ background: c.color }}>{c.name.split(' ')[0]}</span>
+          </div>
+        ))}
+    </>
+  );
+}
+
 export default function Editor(props: EditorProps) {
   const [mode, setMode] = useState<'loading' | 'plain' | 'rich' | 'error'>('loading');
   const [attempt, retry] = useState(0);
@@ -80,8 +127,8 @@ export default function Editor(props: EditorProps) {
     return () => { alive = false; };
   }, [props.pageId, attempt]);
 
-  if (mode === 'rich') return <Suspense fallback={<div className="doc"><p role="status" className="empty">Loading editor...</p></div>}><RichNoteEditor {...props} /></Suspense>;
-  if (mode === 'plain') return <LegacyEditor {...props} />;
+  if (mode === 'rich') return <><YjsCursorOverlay pageId={props.pageId} user={props.user} /><Suspense fallback={<div className="doc"><p role="status" className="empty">Loading editor...</p></div>}><RichNoteEditor {...props} /></Suspense></>;
+  if (mode === 'plain') return <><YjsCursorOverlay pageId={props.pageId} user={props.user} /><LegacyEditor {...props} /></>;
   return <div className="doc">{mode === 'error'
     ? <><p role="alert">Could not open this note.</p><button className="btn ghost" onClick={() => { setMode('loading'); retry(n => n + 1); }}>Retry page</button></>
     : <p role="status" className="empty">Loading page...</p>}</div>;

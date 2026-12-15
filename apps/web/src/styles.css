@@ -253,3 +253,5 @@ dialog[open]::backdrop { opacity: 1; }
   .workspace-links a[aria-current], .node a[aria-current] { text-decoration: underline; }
   .icon-button, .find, .banner { border-color: ButtonText; }
 }
+.yjs-cursor { position: fixed; pointer-events: none; z-index: 30; border-left: 2px solid; height: 18px; transform: translate(-1px, -2px); transition: left .06s linear, top .06s linear; }
+.yjs-cursor-label { position: absolute; left: 0; top: -18px; font-size: 10px; font-weight: 700; color: #fff; padding: 1px 5px; white-space: nowrap; border-radius: 2px; }
