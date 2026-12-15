@@ -1,17 +1,37 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type MutableRefObject } from 'react';
 import { api, refresh, setSession, onAuthLost, connectSocket, closeSocket } from './api';
-import type { PageTreeNode, UserSummary, Workspace } from '@conote/contracts';
+import type { Page, PageTreeNode, SearchResultItem, ServerPermissionRevoked, UserSummary, Workspace } from '@conote/contracts';
+import type { Socket } from 'socket.io-client';
 import Editor from './Editor';
+import Members from './Members';
+import { Dialog, Icon } from './workspaceUI';
 
 const go = p => { location.hash = p; };
 const ago = d => { const m = Math.round((Date.now() - new Date(d).getTime()) / 6e4); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
 type Flat = PageTreeNode & { trail: string[] };
 const flat = (t: PageTreeNode[], trail: string[] = []): Flat[] => t.flatMap(n => [{ ...n, trail }, ...flat(n.children || [], [...trail, n.title])]);
 const initials = s => s.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
-const SWATCH = ['#a58bf2', '#dbf26b', '#ff9b7a', '#e8dfca'];
-function useHash() {
+const NARROW_VIEW = '(max-width: 53.75em)';
+const confirmLeave = (dirty: MutableRefObject<boolean>) => !dirty.current || window.confirm('Leave this page and discard unsaved block drafts?');
+type FollowLink = (event: MouseEvent<HTMLAnchorElement>) => void;
+
+function useHash(dirty: MutableRefObject<boolean>) {
   const [h, setH] = useState(location.hash.slice(1) || '/');
-  useEffect(() => { const f = () => setH(location.hash.slice(1) || '/'); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
+  const current = useRef(h);
+  useEffect(() => {
+    const sync = () => {
+      const next = location.hash.slice(1) || '/';
+      if (next === current.current) return;
+      if (!confirmLeave(dirty)) {
+        history.replaceState(history.state, '', `#${current.current}`);
+        return;
+      }
+      current.current = next;
+      setH(next);
+    };
+    addEventListener('hashchange', sync);
+    return () => removeEventListener('hashchange', sync);
+  }, [dirty]);
   return h;
 }
 
@@ -19,6 +39,7 @@ function Auth({ onAuth }) {
   const [mode, setMode] = useState('login');
   const [f, setF] = useState({ email: '', password: '', fullName: '' });
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  useEffect(() => { document.title = 'CoNote'; }, []);
   const set = k => e => setF({ ...f, [k]: e.target.value });
   const submit = async e => {
     e.preventDefault(); setBusy(true); setErr('');
@@ -32,7 +53,7 @@ function Auth({ onAuth }) {
   return (
     <main className="land">
       <section>
-        <p className="brand"><span className="logo">c.</span> CoNote</p>
+        <p className="brand"><span className="logo" aria-hidden="true">c.</span> CoNote</p>
         <p className="eyebrow">A workspace for shared thinking</p>
         <h1 className="display">Your team’s brain, without the <i>noise.</i></h1>
         <p className="lede">A living home for notes, ideas, and the conversations behind them. Write together, keep the structure, and let good thinking compound.</p>
@@ -52,52 +73,84 @@ function Auth({ onAuth }) {
   );
 }
 
-function Node({ n, depth, active, closed, toggle, add }) {
-  const kids = n.children || [];
-  return (<>
-    <div className={`node ${active === n.id ? 'on' : ''}`} style={{ paddingLeft: 6 + depth * 14 }}>
-      <button className="chev" onClick={() => toggle(n.id)} aria-label={closed.has(n.id) ? 'Expand' : 'Collapse'}>{kids.length ? (closed.has(n.id) ? '▸' : '▾') : '·'}</button>
-      <a href={`#/p/${n.id}`}>{n.title}</a>
-      <button className="plus" title="Add subpage" aria-label={`Add subpage to ${n.title}`} onClick={() => add(n.id)}>+</button>
+function PageNode({ n, depth, active, closed, toggle, add, follow }: {
+  n: PageTreeNode; depth: number; active: string | null; closed: Set<string>;
+  toggle: (id: string) => void; add?: (id: string) => void; follow: FollowLink;
+}) {
+  const children = n.children ?? [];
+  const expanded = !closed.has(n.id);
+  const branchId = `branch-${n.id}`;
+  return <li>
+    <div className={`node ${active === n.id ? 'on' : ''}`} style={{ paddingInlineStart: Math.min(depth, 4) * 8 }}>
+      {children.length > 0 ? <button className="icon-button disclosure" aria-expanded={expanded} aria-controls={branchId}
+        aria-label={`${expanded ? 'Collapse' : 'Expand'} ${n.title}`} onClick={() => toggle(n.id)}><Icon name="chevron" /></button>
+        : <span className="node-glyph"><Icon name="page" /></span>}
+      <a href={`#/p/${n.id}`} onClick={follow} aria-current={active === n.id ? 'page' : undefined}>{n.title}</a>
+      {add && <button className="icon-button node-add" title="Add subpage" aria-label={`Add subpage to ${n.title}`} onClick={() => add(n.id)}><Icon name="plus" /></button>}
     </div>
-    {!closed.has(n.id) && kids.map(k => <Node key={k.id} n={k} depth={depth + 1} {...{ active, closed, toggle, add }} />)}
-  </>);
+    {children.length > 0 && <ul id={branchId} hidden={!expanded}>
+      {expanded && children.map(child => <PageNode key={child.id} n={child} depth={depth + 1} {...{ active, closed, toggle, add, follow }} />)}
+    </ul>}
+  </li>;
 }
 
-function Search({ ws, close }) {
-  const [q, setQ] = useState(''); const [r, setR] = useState<any[]>([]);
+function Search({ ws, open, close, follow }: { ws: Workspace; open: boolean; close: () => void; follow: FollowLink }) {
+  const [text, setText] = useState('');
+  const [result, setResult] = useState<{ query: string; items?: SearchResultItem[] }>();
+  const [attempt, retry] = useState(0);
+  const query = text.trim();
   useEffect(() => {
-    if (!q.trim()) { setR([]); return; }
-    const t = setTimeout(() => api.get(`/workspaces/${ws.id}/search?q=${encodeURIComponent(q.trim())}&limit=8`).then(setR).catch(() => {}), 200);
-    return () => clearTimeout(t);
-  }, [q]);
+    if (!open || !query) return;
+    let alive = true;
+    const timer = setTimeout(() => {
+      api.get<SearchResultItem[]>(`/workspaces/${ws.id}/search?q=${encodeURIComponent(query)}&limit=8`).then(
+        items => { if (alive) setResult({ query, items }); },
+        () => { if (alive) setResult({ query }); }
+      );
+    }, 200);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [query, open, ws.id, attempt]);
+  const current = result?.query === query ? result : undefined;
+  const items = current?.items;
   return (
-    <div className="scrim" onMouseDown={close}>
-      <div className="palette" onMouseDown={e => e.stopPropagation()}>
-        <input autoFocus placeholder="Search pages and blocks" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Escape' && close()} />
-        {r.map((x, i) => <a key={i} href={`#/p/${x.pageId}`} onClick={close}><b>{x.pageTitle}</b><span>{x.snippet}</span></a>)}
-        {q.trim() && !r.length && <p className="empty">Nothing matches “{q}”.</p>}
-      </div>
-    </div>
+    <Dialog className="palette" open={open} onDismiss={close} aria-labelledby="search-heading">
+      <div className="palette-head"><h2 id="search-heading">Search workspace</h2>
+        <button className="icon-button" onClick={close} aria-label="Close search"><Icon name="close" /></button></div>
+      <label className="sr-only" htmlFor="search-query">Search pages and blocks</label>
+      <input id="search-query" data-dialog-focus type="search" maxLength={100} autoComplete="off" placeholder="Search pages and blocks"
+        value={text} onChange={e => { setText(e.target.value); setResult(undefined); }} />
+      <p className="search-status" role="status">{!query ? 'Find a page or a phrase in your notes.'
+        : !current ? 'Searching...' : !items ? 'Could not search this workspace.'
+        : items.length ? `${items.length} ${items.length === 1 ? 'result' : 'results'} shown` : `No results for "${query}".`}</p>
+      {current && !items && <button className="btn ghost search-retry" onClick={() => { setResult(undefined); retry(n => n + 1); }}>Retry search</button>}
+      {Boolean(items?.length) && <ul className="search-results" aria-label="Search results">{items.map(item => (
+        <li key={item.blockId ?? item.pageId}><a href={`#/p/${item.pageId}`} onClick={follow}>
+          <Icon name="page" /><span><b>{item.pageTitle}</b>{item.snippet && <span>{item.snippet}</span>}</span><Icon name="arrow" />
+        </a></li>
+      ))}</ul>}
+    </Dialog>
   );
 }
 
 function Dashboard({ tree, newPage }) {
   const pages = flat(tree).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()).slice(0, 8);
   return (
-    <section className="dash">
-      <p className="eyebrow">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
-      <h1 className="display">Good work<br />starts here.</h1>
-      <p className="lede">Pick up a thread, or start something worth keeping.</p>
-      <div className="rowhead"><h2>Continue where you left off</h2><button className="btn dark" onClick={() => newPage(null)}>New page</button></div>
+    <section className="dash overview">
+      <div className="overview-header">
+        <p className="eyebrow">{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+        <h1 className="display">Good work<br />starts here.</h1>
+        <p className="lede">Pick up a thread, or start something worth keeping.</p>
+      </div>
+      <div className="rowhead"><h2>Continue where you left off</h2>{newPage && <button className="btn dark" onClick={() => newPage(null)}>New page</button>}</div>
       {pages.length
-        ? <ul className="recent">{pages.map((p, i) => (
+        ? <ul className="recent">{pages.map(p => (
             <li key={p.id}><a href={`#/p/${p.id}`}>
-              <span className="chip" style={{ background: SWATCH[i % 4] }}>{p.title[0]}</span>
-              <b>{[...p.trail, p.title].join(' / ')}</b><time>{ago(p.updatedAt)}</time>
+              <span className="chip"><Icon name="page" /></span>
+              <span className="recent-page"><b>{p.title}</b>{p.trail.length > 0 && <span>{p.trail.join(' / ')}</span>}</span>
+              <time dateTime={p.updatedAt}>{ago(p.updatedAt)}</time>
             </a></li>))}</ul>
-        : <p className="empty">No pages yet. Make your first page to get going.</p>}
-      <a className="banner" href="#/import"><span>Good conversations deserve a home.</span><b>Import a chat</b></a>
+        : <p className="empty">{newPage ? 'No pages yet. Make your first page to get going.' : 'No pages in this workspace yet.'}</p>}
+      {newPage && <a className="banner" href="#/import"><span>Keep the conversation with the work.</span><b>Import a chat <Icon name="arrow" /></b></a>}
     </section>
   );
 }
@@ -156,64 +209,255 @@ function Import({ tree }) {
   );
 }
 
-export default function App() {
-  const [user, setUser] = useState<UserSummary | null | undefined>(undefined), [ws, setWs] = useState<Workspace | null>(null), [tree, setTree] = useState<PageTreeNode[]>([]);
-  const [closed, setClosed] = useState<Set<string>>(new Set()), [find, setFind] = useState(false), [nav, setNav] = useState(false), [toast, setToast] = useState('');
-  const route = useHash();
-  useEffect(() => { onAuthLost(() => { closeSocket(); setUser(null); }); refresh().then(d => setUser(d?.user ?? null)); }, []);
+function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => void }) {
+  const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null), [selectedId, setSelectedId] = useState('');
+  const [workspaceError, setWorkspaceError] = useState(''), [workspaceAttempt, retryWorkspaces] = useState(0);
+  const [treeView, setTreeView] = useState<{ workspaceId: string; pages?: PageTreeNode[]; error?: string } | null>(null);
+  const [pageScope, setPageScope] = useState<{ pageId: string; workspaceId?: string; title?: string; error?: string } | null>(null);
+  const [pageAttempt, retryPage] = useState(0);
+  const [closed, setClosed] = useState<Set<string>>(new Set()), [toast, setToast] = useState('');
+  const [narrow, setNarrow] = useState(() => matchMedia(NARROW_VIEW).matches);
+  const [collapsed, setCollapsed] = useState(false);
+  const [overlay, setOverlay] = useState<'navigation' | 'search' | null>(null);
+  const dirty = useRef(false);
+  const route = useHash(dirty);
+  const previousRoute = useRef(route);
+  const mainRef = useRef<HTMLElement>(null);
+  const menuRef = useRef<HTMLButtonElement>(null);
+  const [socket, setSocket] = useState<Socket | null>(null);
+  const treeLoader = useRef<(() => Promise<void>) | null>(null);
+  const ws = workspaces?.find(workspace => workspace.id === selectedId) ?? workspaces?.find(workspace => !workspace.isArchived) ?? workspaces?.[0];
+  const workspaceId = ws?.id;
+  const canEdit = !!ws?.role && ws.role !== 'guest' && !ws.isArchived;
+  const pageId = route.startsWith('/p/') ? route.slice(3) : null;
+  const linkedPage = pageScope?.pageId === pageId ? pageScope : null;
+  const currentTree = treeView?.workspaceId === workspaceId ? treeView : null;
+  const tree = currentTree?.pages ?? [];
+  const hasWorkspaces = workspaces !== null;
+  const viewTitle = pageId ? linkedPage?.title || 'Note' : route === '/members' ? 'Members' : route === '/import' ? 'Chat import' : 'Overview';
+  const drawerOpen = narrow && overlay === 'navigation';
+
   useEffect(() => {
-    if (!user) return;
-    (async () => {
-      let list = await api.get('/workspaces');
-      if (!list.length) list = [await api.post('/workspaces', { name: `${user.fullName.split(' ')[0]}’s space` })];
-      setWs(list[0]);
-    })().catch(e => setToast(e.message));
-  }, [user]);
-  const load = useCallback(() => ws && api.get(`/workspaces/${ws.id}/page-tree`).then(setTree).catch(() => {}), [ws]);
-  useEffect(() => {
-    if (!ws) return;
-    load();
-    const s = connectSocket();
-    const join = () => s.emit('client:join_workspace', { workspaceId: ws.id });
-    const ev = ['created', 'updated', 'deleted', 'restored'].map(x => `server:page_${x}`);
-    s.on('connect', join); ev.forEach(x => s.on(x, load)); if (s.connected) join();
-    return () => { s.off('connect', join); ev.forEach(x => s.off(x, load)); };
-  }, [ws, load]);
-  useEffect(() => {
-    const k = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setFind(true); } };
-    addEventListener('keydown', k); return () => removeEventListener('keydown', k);
+    const breakpoint = matchMedia(NARROW_VIEW);
+    let frame = 0;
+    const resize = () => {
+      const hadSidebarFocus = document.getElementById('workspace-sidebar')?.contains(document.activeElement);
+      setNarrow(breakpoint.matches);
+      setOverlay(open => open === 'navigation' ? null : open);
+      if (hadSidebarFocus) frame = requestAnimationFrame(() => menuRef.current?.focus());
+    };
+    breakpoint.addEventListener('change', resize);
+    return () => { breakpoint.removeEventListener('change', resize); cancelAnimationFrame(frame); };
   }, []);
+  useEffect(() => { document.title = `${viewTitle} | CoNote`; }, [viewTitle]);
+  useLayoutEffect(() => {
+    if (previousRoute.current === route) return;
+    previousRoute.current = route;
+    setOverlay(null);
+    const frame = requestAnimationFrame(() => {
+      mainRef.current?.scrollTo(0, 0);
+      mainRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [route]);
+
+  useEffect(() => {
+    setSocket(connectSocket());
+    return closeSocket;
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    setWorkspaceError('');
+    (async () => {
+      const list = await api.list<Workspace>('/workspaces?includeArchived=true');
+      if (!alive) return;
+      if (!list.length) list.push(await api.post<Workspace>('/workspaces', { name: `${user.fullName.split(' ')[0]}'s space` }));
+      if (alive) {
+        setWorkspaces(list);
+        setSelectedId(id => list.some(workspace => workspace.id === id) ? id : (list.find(workspace => !workspace.isArchived) ?? list[0]).id);
+      }
+    })().catch(error => { if (alive) setWorkspaceError(error.message); });
+    return () => { alive = false; };
+  }, [workspaceAttempt, user.fullName]);
+
+  useEffect(() => {
+    if (!pageId || !hasWorkspaces) return;
+    let alive = true;
+    setPageScope(null);
+    const current = () => alive && location.hash === `#/p/${pageId}`;
+    (async () => {
+      const page = await api.get<Page>(`/pages/${pageId}`);
+      if (!current()) return;
+      const workspace = await api.get<Workspace>(`/workspaces/${page.workspaceId}`);
+      if (!current()) return;
+      setWorkspaces(list => list.some(item => item.id === workspace.id)
+        ? list.map(item => item.id === workspace.id ? workspace : item) : [...list, workspace]);
+      setSelectedId(workspace.id);
+      setPageScope({ pageId, workspaceId: workspace.id, title: page.title });
+    })().catch(error => { if (current()) setPageScope({ pageId, error: error.message }); });
+    return () => { alive = false; };
+  }, [pageId, pageAttempt, hasWorkspaces]);
+
+  useEffect(() => {
+    if (!workspaceId || !socket) return;
+    let alive = true, request = 0;
+    const load = async () => {
+      const id = ++request;
+      try {
+        const pages = await api.get<PageTreeNode[]>(`/workspaces/${workspaceId}/page-tree`);
+        if (alive && id === request) setTreeView({ workspaceId, pages });
+      } catch (error) {
+        if (alive && id === request) setTreeView({ workspaceId, error: error.message });
+      }
+    };
+    const join = () => socket.timeout(5000).emit('client:join_workspace', { workspaceId }, (error: Error | null, result?: { ok: boolean }) => {
+      if (alive && !error && result?.ok) void load();
+    });
+    const refreshTree = (event: { workspaceId: string }) => { if (event.workspaceId === workspaceId) void load(); };
+    const revoke = (event: ServerPermissionRevoked) => {
+      if (event.workspaceId !== workspaceId || event.reason === 'PAGE_DELETED') return;
+      if (event.reason === 'REMOVED_FROM_WORKSPACE') setWorkspaces(list => list.filter(item => item.id !== workspaceId));
+      retryWorkspaces(n => n + 1);
+    };
+    const events = ['created', 'updated', 'deleted', 'restored'].map(x => `server:page_${x}`);
+    treeLoader.current = load;
+    setTreeView({ workspaceId });
+    setClosed(new Set());
+    socket.on('connect', join);
+    socket.on('server:permission_revoked', revoke);
+    events.forEach(event => socket.on(event, refreshTree));
+    if (socket.connected) join();
+    void load();
+    return () => {
+      alive = false;
+      treeLoader.current = null;
+      socket.off('connect', join);
+      socket.off('server:permission_revoked', revoke);
+      events.forEach(event => socket.off(event, refreshTree));
+      if (socket.connected) socket.emit('client:leave_workspace', { workspaceId });
+    };
+  }, [workspaceId, socket]);
+  useEffect(() => {
+    if (!workspaceId) return;
+    const k = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k') return;
+      e.preventDefault();
+      setOverlay('search');
+    };
+    addEventListener('keydown', k); return () => removeEventListener('keydown', k);
+  }, [workspaceId]);
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(''), 4000); return () => clearTimeout(t); } }, [toast]);
 
   const toggle = id => setClosed(c => { const n = new Set(c); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const newPage = async parent => {
-    try { const p = await api.post(`/workspaces/${ws.id}/pages`, { title: 'Untitled', parentPageId: parent || null }); await load(); go(`/p/${p.id}`); }
-    catch (e) { setToast(e.message); }
+  const chooseWorkspace = (id: string) => {
+    if (id === workspaceId || !confirmLeave(dirty)) return;
+    dirty.current = false;
+    treeLoader.current = null;
+    setTreeView(null);
+    setPageScope(null);
+    setSelectedId(id);
+    setOverlay(null);
+    go('/');
   };
-  const logout = async () => { try { await api.post('/auth/logout'); } catch {} closeSocket(); setSession(null); setUser(null); setWs(null); setTree([]); };
+  const newPage = async (parent: string | null) => {
+    const loader = treeLoader.current;
+    if (!loader || !canEdit) return;
+    const from = location.hash;
+    try {
+      const page = await api.post<Page>(`/workspaces/${workspaceId}/pages`, { title: 'Untitled', parentPageId: parent });
+      if (loader !== treeLoader.current) return;
+      void loader();
+      if (location.hash === from) go(`/p/${page.id}`);
+    } catch (error) { if (loader === treeLoader.current) setToast(error.message); }
+  };
+  const reloadWorkspaces = () => retryWorkspaces(n => n + 1);
+  const dismiss = () => setOverlay(null);
+  const follow: FollowLink = event => {
+    if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.currentTarget.hash === (location.hash || '#/')) dismiss();
+  };
+  const openSearch = () => setOverlay('search');
+  const menuLabel = narrow ? 'Menu' : collapsed ? 'Show sidebar' : 'Hide sidebar';
+  const sidebar = <>
+    <div className="side-header">
+      <div className="side-brand">
+        <a className="brand" href="#/" onClick={follow}><span className="logo" aria-hidden="true">c.</span> CoNote</a>
+        {narrow && <button className="icon-button side-close" data-dialog-focus onClick={dismiss} aria-label="Close menu" title="Close menu"><Icon name="close" /></button>}
+      </div>
+      <div className="workspace-picker">
+        <label htmlFor="workspace-select">Workspace</label>
+        <div className="workspace-switch">
+          <select id="workspace-select" value={workspaceId ?? ''} disabled={!ws} onChange={e => chooseWorkspace(e.target.value)}>
+            {!ws && <option value="">{workspaceError ? 'Unavailable' : 'Loading...'}</option>}
+            {workspaces?.map(item => <option key={item.id} value={item.id}>{item.name}{item.isArchived ? ' (archived)' : ''}</option>)}
+          </select>
+          <button className="icon-button refresh-workspaces" title="Refresh workspaces" aria-label="Refresh workspaces" onClick={reloadWorkspaces}><Icon name="refresh" /></button>
+        </div>
+        {workspaceError && <p className="err" role="alert">{workspaceError}</p>}
+      </div>
+      <button className="find" disabled={!ws} onClick={openSearch} aria-keyshortcuts="Control+K Meta+K"><Icon name="search" /> <span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
+      <nav className="workspace-links" aria-label="Workspace sections">
+        <a aria-current={route === '/' ? 'page' : undefined} href="#/" onClick={follow}><Icon name="overview" /> Overview</a>
+        {ws && <a aria-current={route === '/members' ? 'page' : undefined} href="#/members" onClick={follow}><Icon name="people" /> Members</a>}
+        {canEdit && <a aria-current={route === '/import' ? 'page' : undefined} href="#/import" onClick={follow}><Icon name="import" /> Chat import</a>}
+      </nav>
+    </div>
+    <nav className="page-nav" aria-labelledby="page-nav-heading">
+      <div className="sec"><h2 id="page-nav-heading">Pages</h2>{canEdit && <button className="icon-button" onClick={() => newPage(null)} title="Add page" aria-label="Add page"><Icon name="plus" /></button>}</div>
+      <div className="tree">
+        {tree.length > 0 && <ul>{tree.map(n => <PageNode key={n.id} n={n} depth={0} active={pageId} {...{ closed, toggle, follow }} add={canEdit ? newPage : undefined} />)}</ul>}
+        {ws && !tree.length && <p className="tree-status" role="status">{currentTree?.pages ? 'No pages yet.' : currentTree?.error ? 'Could not load pages.' : 'Loading pages...'}</p>}
+        {currentTree?.error && <button className="link" onClick={() => { void treeLoader.current?.(); }}>Retry pages</button>}
+      </div>
+    </nav>
+    <div className="me"><span className="av" aria-hidden="true" style={{ borderColor: user.color }}>{initials(user.fullName)}</span><span>{user.fullName}</span><button onClick={() => { if (confirmLeave(dirty)) signOut(); }}>Sign out</button></div>
+  </>;
 
-  if (user === undefined) return <div className="splash">Opening CoNote…</div>;
-  if (!user) return <Auth onAuth={setUser} />;
-  const page = route.startsWith('/p/') ? route.slice(3) : null;
   return (
-    <div className={`shell ${nav ? 'nav-open' : ''}`}>
-      <aside className="side">
-        <a className="brand" href="#/"><span className="logo">c.</span> CoNote</a>
-        <button className="find" onClick={() => setFind(true)}>Search <kbd>Ctrl K</kbd></button>
-        <nav><a className={route === '/' ? 'on' : ''} href="#/">Overview</a><a className={route === '/import' ? 'on' : ''} href="#/import">Chat import</a></nav>
-        <div className="sec"><span>{ws?.name || 'Your space'}</span><button onClick={() => newPage(null)} title="New page" aria-label="New page">+</button></div>
-        <div className="tree">{tree.map(n => <Node key={n.id} n={n} depth={0} active={page} {...{ closed, toggle }} add={newPage} />)}{ws && !tree.length && <p className="dim">No pages yet.</p>}</div>
-        <div className="me"><span className="av" style={{ background: user.color }}>{initials(user.fullName)}</span><span>{user.fullName}</span><button onClick={logout}>Sign out</button></div>
-      </aside>
-      <main className="main" onClick={() => nav && setNav(false)}>
-        <button className="burger" onClick={e => { e.stopPropagation(); setNav(!nav); }} aria-label="Menu">☰</button>
-        {!ws ? <p className="empty">Loading workspace…</p>
-          : page ? <Editor key={page} pageId={page} ws={ws} user={user} go={go} />
-          : route === '/import' ? <Import tree={tree} />
-          : <Dashboard tree={tree} newPage={newPage} />}
-      </main>
-      {find && ws && <Search ws={ws} close={() => setFind(false)} />}
+    <div className={`shell${!narrow && collapsed ? ' nav-collapsed' : ''}`}>
+      <a className="skip-link" href="#workspace-content" onClick={e => { e.preventDefault(); mainRef.current?.focus({ preventScroll: true }); }}>Skip to content</a>
+      {narrow ? <Dialog className="side drawer" id="workspace-sidebar" aria-label="Workspace navigation" open={drawerOpen} onDismiss={dismiss}>{sidebar}</Dialog>
+        : <div className="side-frame" ref={element => { if (element) element.inert = collapsed; }}><aside className="side" id="workspace-sidebar" aria-label="Sidebar">{sidebar}</aside></div>}
+      <div className="workspace-pane">
+        <header className="workspace-bar">
+          <button className="icon-button" ref={menuRef} aria-controls="workspace-sidebar" aria-expanded={narrow ? drawerOpen : !collapsed}
+            aria-label={menuLabel} title={menuLabel} onClick={() => narrow ? setOverlay(drawerOpen ? null : 'navigation') : setCollapsed(value => !value)}><Icon name="panel" /></button>
+          <div className="workspace-location"><span>Workspace</span><b>{ws?.name || 'CoNote'}</b></div>
+          <button className="icon-button workspace-search" disabled={!ws} aria-label="Search" title="Search" onClick={openSearch} aria-keyshortcuts="Control+K Meta+K"><Icon name="search" /></button>
+        </header>
+        <main className="main" id="workspace-content" ref={mainRef} tabIndex={-1}>
+          {!ws || !socket ? <div className="dash">{workspaceError
+            ? <><p role="alert">Could not load your workspaces. {workspaceError}</p><button className="btn dark" onClick={reloadWorkspaces}>Retry workspaces</button></>
+            : <p className="empty" role="status">Loading workspace...</p>}</div>
+            : pageId ? linkedPage?.workspaceId === ws.id
+              ? <Editor key={`${ws.id}:${pageId}`} pageId={pageId} ws={ws} user={user} go={go} dirty={dirty} socket={socket} />
+              : <div className="doc">{linkedPage
+                ? <><p role="alert">{linkedPage.error || 'This page is no longer available in your workspaces.'}</p><button className="btn ghost" onClick={() => retryPage(n => n + 1)}>Retry page</button></>
+                : <p className="empty" role="status">Opening page...</p>}</div>
+            : route === '/members' ? <Members key={ws.id} workspace={ws} />
+            : route === '/import' && !canEdit ? <p className="dash empty">This workspace is read-only.</p>
+            : !currentTree?.pages ? <p className="dash empty" role="status">{currentTree?.error || 'Loading pages...'}</p>
+            : route === '/import' ? <Import tree={tree} />
+            : <Dashboard tree={tree} newPage={canEdit ? newPage : undefined} />}
+        </main>
+      </div>
+      {ws && <Search key={ws.id} ws={ws} open={overlay === 'search'} close={dismiss} follow={follow} />}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
+}
+
+export default function App() {
+  const [user, setUser] = useState<UserSummary | null | undefined>(undefined);
+  useEffect(() => {
+    onAuthLost(() => { setSession(null); setUser(null); });
+    void refresh().then(session => setUser(session?.user ?? null));
+  }, []);
+  const signOut = async () => {
+    try { await api.post('/auth/logout'); } catch {}
+    setSession(null);
+    setUser(null);
+  };
+  if (user === undefined) return <div className="splash">Opening CoNote...</div>;
+  if (!user) return <Auth onAuth={setUser} />;
+  return <WorkspaceApp key={user.id} user={user} signOut={signOut} />;
 }

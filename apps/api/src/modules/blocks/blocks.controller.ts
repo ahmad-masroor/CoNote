@@ -1,5 +1,7 @@
+import type { PageBlockBatch } from '@conote/contracts';
 import type { NextFunction, Request, Response } from 'express';
 import { AppError } from '../../middleware/errorHandler.js';
+import { applyPageBlockBatch, getPageBlockEditingCapabilities } from './blockBatch.service.js';
 import type { CreateBlockBody, MoveBlockBody, UpdateBlockBody } from './blocks.schema.js';
 import {
   createBlock,
@@ -22,6 +24,36 @@ export async function listPageBlocksHandler(
       success: true,
       data: blocks
     });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getPageBlockEditingCapabilitiesHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    if (!req.user) throw new AppError('Authentication required', 401, 'UNAUTHORIZED');
+
+    const data = await getPageBlockEditingCapabilities(req.params.id, req.user.id);
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function applyPageBlockBatchHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    if (!req.user) throw new AppError('Authentication required', 401, 'UNAUTHORIZED');
+
+    const data = await applyPageBlockBatch(req.params.id, req.user.id, req.body as PageBlockBatch);
+    res.status(200).json({ success: true, data });
   } catch (error) {
     next(error);
   }
