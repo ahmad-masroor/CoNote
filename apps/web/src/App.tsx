@@ -4,6 +4,7 @@ import type { Page, PageTreeNode, SearchResultItem, ServerPermissionRevoked, Use
 import type { Socket } from 'socket.io-client';
 import Editor from './Editor';
 import Members from './Members';
+import { matchRoute, type RouteMatch } from './route';
 import { Dialog, Icon } from './workspaceUI';
 
 const go = p => { location.hash = p; };
@@ -71,6 +72,51 @@ function Auth({ onAuth }) {
       </form>
     </main>
   );
+}
+
+function PendingView({ route }: { route: RouteMatch }) {
+  return (
+    <section className="dash">
+      <p className="eyebrow">{route.title}</p>
+      <h1 className="display">{route.title}</h1>
+      <p className="empty" role="status">This view is routed and arrives in an upcoming build phase.</p>
+      <a className="btn ghost" href="#/">Back to overview</a>
+    </section>
+  );
+}
+
+function NotFound({ path }: { path: string }) {
+  return (
+    <section className="dash">
+      <p className="eyebrow">404</p>
+      <h1 className="display">Page not <i>found.</i></h1>
+      <p className="empty" role="status">No view matches <code>{path}</code>.</p>
+      <a className="btn dark" href="#/">Back to overview</a>
+    </section>
+  );
+}
+
+function PublicSharePreview() {
+  return (
+    <main className="land">
+      <section>
+        <p className="brand"><span className="logo" aria-hidden="true">c.</span> CoNote</p>
+        <p className="eyebrow">Shared page</p>
+        <h1 className="display">A page shared <i>with you.</i></h1>
+        <p className="lede">This public read-only view is routed and arrives in an upcoming build phase.</p>
+      </section>
+    </main>
+  );
+}
+
+function SignedOutView({ onAuth }: { onAuth: (user: UserSummary) => void }) {
+  const [path, setPath] = useState(() => location.hash.slice(1) || '/');
+  useEffect(() => {
+    const sync = () => setPath(location.hash.slice(1) || '/');
+    addEventListener('hashchange', sync);
+    return () => removeEventListener('hashchange', sync);
+  }, []);
+  return matchRoute(path).name === 'publicShare' ? <PublicSharePreview /> : <Auth onAuth={onAuth} />;
 }
 
 function PageNode({ n, depth, active, closed, toggle, add, follow }: {
@@ -220,8 +266,9 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
   const [collapsed, setCollapsed] = useState(false);
   const [overlay, setOverlay] = useState<'navigation' | 'search' | null>(null);
   const dirty = useRef(false);
-  const route = useHash(dirty);
-  const previousRoute = useRef(route);
+  const routePath = useHash(dirty);
+  const route = matchRoute(routePath);
+  const previousRoute = useRef(routePath);
   const mainRef = useRef<HTMLElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
   const [socket, setSocket] = useState<Socket | null>(null);
@@ -229,12 +276,12 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
   const ws = workspaces?.find(workspace => workspace.id === selectedId) ?? workspaces?.find(workspace => !workspace.isArchived) ?? workspaces?.[0];
   const workspaceId = ws?.id;
   const canEdit = !!ws?.role && ws.role !== 'guest' && !ws.isArchived;
-  const pageId = route.startsWith('/p/') ? route.slice(3) : null;
+  const pageId = route.name === 'page' ? route.params.id : null;
   const linkedPage = pageScope?.pageId === pageId ? pageScope : null;
   const currentTree = treeView?.workspaceId === workspaceId ? treeView : null;
   const tree = currentTree?.pages ?? [];
   const hasWorkspaces = workspaces !== null;
-  const viewTitle = pageId ? linkedPage?.title || 'Note' : route === '/members' ? 'Members' : route === '/import' ? 'Chat import' : 'Overview';
+  const viewTitle = pageId ? linkedPage?.title || route.title : route.title;
   const drawerOpen = narrow && overlay === 'navigation';
 
   useEffect(() => {
@@ -251,15 +298,15 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
   }, []);
   useEffect(() => { document.title = `${viewTitle} | CoNote`; }, [viewTitle]);
   useLayoutEffect(() => {
-    if (previousRoute.current === route) return;
-    previousRoute.current = route;
+    if (previousRoute.current === routePath) return;
+    previousRoute.current = routePath;
     setOverlay(null);
     const frame = requestAnimationFrame(() => {
       mainRef.current?.scrollTo(0, 0);
       mainRef.current?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [route]);
+  }, [routePath]);
 
   useEffect(() => {
     setSocket(connectSocket());
@@ -377,6 +424,7 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
   };
   const openSearch = () => setOverlay('search');
   const menuLabel = narrow ? 'Menu' : collapsed ? 'Show sidebar' : 'Hide sidebar';
+  if (route.name === 'publicShare') return <PublicSharePreview />;
   const sidebar = <>
     <div className="side-header">
       <div className="side-brand">
@@ -396,9 +444,9 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
       </div>
       <button className="find" disabled={!ws} onClick={openSearch} aria-keyshortcuts="Control+K Meta+K"><Icon name="search" /> <span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
       <nav className="workspace-links" aria-label="Workspace sections">
-        <a aria-current={route === '/' ? 'page' : undefined} href="#/" onClick={follow}><Icon name="overview" /> Overview</a>
-        {ws && <a aria-current={route === '/members' ? 'page' : undefined} href="#/members" onClick={follow}><Icon name="people" /> Members</a>}
-        {canEdit && <a aria-current={route === '/import' ? 'page' : undefined} href="#/import" onClick={follow}><Icon name="import" /> Chat import</a>}
+        <a aria-current={route.name === 'overview' ? 'page' : undefined} href="#/" onClick={follow}><Icon name="overview" /> Overview</a>
+        {ws && <a aria-current={route.name === 'members' ? 'page' : undefined} href="#/members" onClick={follow}><Icon name="people" /> Members</a>}
+        {canEdit && <a aria-current={route.name === 'import' ? 'page' : undefined} href="#/import" onClick={follow}><Icon name="import" /> Chat import</a>}
       </nav>
     </div>
     <nav className="page-nav" aria-labelledby="page-nav-heading">
@@ -433,10 +481,15 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
               : <div className="doc">{linkedPage
                 ? <><p role="alert">{linkedPage.error || 'This page is no longer available in your workspaces.'}</p><button className="btn ghost" onClick={() => retryPage(n => n + 1)}>Retry page</button></>
                 : <p className="empty" role="status">Opening page...</p>}</div>
-            : route === '/members' ? <Members key={ws.id} workspace={ws} />
-            : route === '/import' && !canEdit ? <p className="dash empty">This workspace is read-only.</p>
+            : route.name === 'members' ? <Members key={ws.id} workspace={ws} />
+            : route.name === 'import' ? (!currentTree?.pages
+              ? <p className="dash empty" role="status">{currentTree?.error || 'Loading pages...'}</p>
+              : !canEdit ? <p className="dash empty">This workspace is read-only.</p>
+              : <Import tree={tree} />)
+            : route.name === 'database' || route.name === 'databaseView' ? <PendingView route={route} />
+            : route.name === 'trash' || route.name === 'notifications' || route.name === 'settings' ? <PendingView route={route} />
+            : route.name === 'notFound' ? <NotFound path={route.path} />
             : !currentTree?.pages ? <p className="dash empty" role="status">{currentTree?.error || 'Loading pages...'}</p>
-            : route === '/import' ? <Import tree={tree} />
             : <Dashboard tree={tree} newPage={canEdit ? newPage : undefined} />}
         </main>
       </div>
@@ -458,6 +511,6 @@ export default function App() {
     setUser(null);
   };
   if (user === undefined) return <div className="splash">Opening CoNote...</div>;
-  if (!user) return <Auth onAuth={setUser} />;
+  if (!user) return <SignedOutView onAuth={setUser} />;
   return <WorkspaceApp key={user.id} user={user} signOut={signOut} />;
 }
