@@ -219,7 +219,18 @@ dialog[open]::backdrop { opacity: 1; }
 .search-results a .ui-icon { margin-block-start: .15rem; color: var(--accent-ink); }
 .search-results a > span { display: grid; }
 .search-results a > span span { color: var(--mute); font-size: .875rem; }
-.toast { position: fixed; inset: auto auto max(.85rem, env(safe-area-inset-bottom)) 50%; transform: translateX(-50%); max-inline-size: calc(100% - 2rem); background: var(--ink); color: var(--sheet); padding: .65rem 1rem; border-radius: .4rem; overflow-wrap: anywhere; z-index: 5; }
+.empty-state { display: grid; gap: .55rem; justify-items: start; background: var(--sheet); border: 1px solid var(--line); border-inline-start: 3px solid var(--accent); border-radius: .45rem; padding: clamp(1rem, 4vi, 1.5rem); margin-block: 1rem; }
+.empty-state h2 { margin: 0; font: 500 1.5rem/1.2 var(--serif); }
+.empty-state p { margin: 0; color: var(--mute); max-inline-size: 55ch; }
+.empty-state-action { margin-block-start: .35rem; }
+.skeleton-block { display: grid; gap: .65rem; padding-block: .4rem; }
+.skeleton-line { display: block; block-size: .85rem; border-radius: .25rem; background: linear-gradient(90deg, var(--paper2) 0%, #f5ede1 50%, var(--paper2) 100%); background-size: 200% 100%; animation: skeleton-shimmer 1.4s ease-in-out infinite; }
+@keyframes skeleton-shimmer { to { background-position: -200% 0; } }
+.toast-stack { position: fixed; inset: auto auto max(.85rem, env(safe-area-inset-bottom)) 50%; transform: translateX(-50%); display: grid; gap: .5rem; inline-size: min(26rem, calc(100% - 2rem)); z-index: 5; pointer-events: none; }
+.toast { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; background: var(--ink); color: var(--sheet); padding: .65rem .65rem .65rem 1rem; border-radius: .4rem; overflow-wrap: anywhere; box-shadow: 0 .55rem 1.6rem #25211e33; pointer-events: auto; }
+.toast-error { background: #7c2017; }
+.toast-dismiss { flex: none; border: 0; background: transparent; color: inherit; padding: .15rem .3rem; min-inline-size: 1.9rem; min-block-size: 1.9rem; border-radius: .25rem; font-size: 1.2rem; line-height: 1; }
+.toast-dismiss:hover { background: #ffffff24; }
 
 @starting-style {
   .drawer[open] { transform: translateX(-100%); }
@@ -247,6 +258,7 @@ dialog[open]::backdrop { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   :root { --fast: 0ms; --drawer-time: 0ms; --rail-time: 0ms; }
+  .skeleton-line { animation: none; }
 }
 @media (forced-colors: active) {
   .node.on::before, .live::before { background: Highlight; }

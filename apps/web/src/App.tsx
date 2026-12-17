@@ -4,6 +4,7 @@ import type { Page, PageTreeNode, SearchResultItem, ServerPermissionRevoked, Use
 import type { Socket } from 'socket.io-client';
 import Editor from './Editor';
 import Members from './Members';
+import { EmptyState, ErrorBoundary, Skeleton, ToastProvider, useToast } from './appShell';
 import { matchRoute, type RouteMatch } from './route';
 import { Dialog, Icon } from './workspaceUI';
 
@@ -79,8 +80,7 @@ function PendingView({ route }: { route: RouteMatch }) {
     <section className="dash">
       <p className="eyebrow">{route.title}</p>
       <h1 className="display">{route.title}</h1>
-      <p className="empty" role="status">This view is routed and arrives in an upcoming build phase.</p>
-      <a className="btn ghost" href="#/">Back to overview</a>
+      <EmptyState title={`${route.title} view`} description="This view is routed and arrives in an upcoming build phase." action={<a className="btn ghost" href="#/">Back to overview</a>} />
     </section>
   );
 }
@@ -90,9 +90,16 @@ function NotFound({ path }: { path: string }) {
     <section className="dash">
       <p className="eyebrow">404</p>
       <h1 className="display">Page not <i>found.</i></h1>
-      <p className="empty" role="status">No view matches <code>{path}</code>.</p>
-      <a className="btn dark" href="#/">Back to overview</a>
+      <EmptyState title="No view matches that address." description={`Nothing is routed at ${path}. Check the link or head back to your workspace.`} action={<a className="btn dark" href="#/">Back to overview</a>} />
     </section>
+  );
+}
+
+function LoadingPages({ treeView }: { treeView: { error?: string } | null }) {
+  return (
+    <div className="dash">
+      {treeView?.error ? <p className="empty" role="alert">{treeView.error}</p> : <Skeleton label="Loading pages..." lines={4} />}
+    </div>
   );
 }
 
@@ -195,7 +202,7 @@ function Dashboard({ tree, newPage }) {
               <span className="recent-page"><b>{p.title}</b>{p.trail.length > 0 && <span>{p.trail.join(' / ')}</span>}</span>
               <time dateTime={p.updatedAt}>{ago(p.updatedAt)}</time>
             </a></li>))}</ul>
-        : <p className="empty">{newPage ? 'No pages yet. Make your first page to get going.' : 'No pages in this workspace yet.'}</p>}
+        : <EmptyState title={newPage ? 'No pages yet' : 'No pages in this workspace yet'} description={newPage ? 'Make your first page to get going.' : 'Pages created by workspace members will appear here.'} />}
       {newPage && <a className="banner" href="#/import"><span>Keep the conversation with the work.</span><b>Import a chat <Icon name="arrow" /></b></a>}
     </section>
   );
@@ -261,7 +268,8 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
   const [treeView, setTreeView] = useState<{ workspaceId: string; pages?: PageTreeNode[]; error?: string } | null>(null);
   const [pageScope, setPageScope] = useState<{ pageId: string; workspaceId?: string; title?: string; error?: string } | null>(null);
   const [pageAttempt, retryPage] = useState(0);
-  const [closed, setClosed] = useState<Set<string>>(new Set()), [toast, setToast] = useState('');
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const notify = useToast();
   const [narrow, setNarrow] = useState(() => matchMedia(NARROW_VIEW).matches);
   const [collapsed, setCollapsed] = useState(false);
   const [overlay, setOverlay] = useState<'navigation' | 'search' | null>(null);
@@ -393,7 +401,6 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
     };
     addEventListener('keydown', k); return () => removeEventListener('keydown', k);
   }, [workspaceId]);
-  useEffect(() => { if (toast) { const t = setTimeout(() => setToast(''), 4000); return () => clearTimeout(t); } }, [toast]);
 
   const toggle = id => setClosed(c => { const n = new Set(c); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const chooseWorkspace = (id: string) => {
@@ -415,7 +422,7 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
       if (loader !== treeLoader.current) return;
       void loader();
       if (location.hash === from) go(`/p/${page.id}`);
-    } catch (error) { if (loader === treeLoader.current) setToast(error.message); }
+    } catch (error) { if (loader === treeLoader.current) notify(error.message, { tone: 'error' }); }
   };
   const reloadWorkspaces = () => retryWorkspaces(n => n + 1);
   const dismiss = () => setOverlay(null);
@@ -475,26 +482,25 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
         <main className="main" id="workspace-content" ref={mainRef} tabIndex={-1}>
           {!ws || !socket ? <div className="dash">{workspaceError
             ? <><p role="alert">Could not load your workspaces. {workspaceError}</p><button className="btn dark" onClick={reloadWorkspaces}>Retry workspaces</button></>
-            : <p className="empty" role="status">Loading workspace...</p>}</div>
+            : <Skeleton label="Loading workspace..." lines={3} />}</div>
             : pageId ? linkedPage?.workspaceId === ws.id
               ? <Editor key={`${ws.id}:${pageId}`} pageId={pageId} ws={ws} user={user} go={go} dirty={dirty} socket={socket} />
               : <div className="doc">{linkedPage
                 ? <><p role="alert">{linkedPage.error || 'This page is no longer available in your workspaces.'}</p><button className="btn ghost" onClick={() => retryPage(n => n + 1)}>Retry page</button></>
-                : <p className="empty" role="status">Opening page...</p>}</div>
+                : <Skeleton label="Opening page..." lines={4} />}</div>
             : route.name === 'members' ? <Members key={ws.id} workspace={ws} />
             : route.name === 'import' ? (!currentTree?.pages
-              ? <p className="dash empty" role="status">{currentTree?.error || 'Loading pages...'}</p>
+              ? <LoadingPages treeView={currentTree} />
               : !canEdit ? <p className="dash empty">This workspace is read-only.</p>
               : <Import tree={tree} />)
             : route.name === 'database' || route.name === 'databaseView' ? <PendingView route={route} />
             : route.name === 'trash' || route.name === 'notifications' || route.name === 'settings' ? <PendingView route={route} />
             : route.name === 'notFound' ? <NotFound path={route.path} />
-            : !currentTree?.pages ? <p className="dash empty" role="status">{currentTree?.error || 'Loading pages...'}</p>
+            : !currentTree?.pages ? <LoadingPages treeView={currentTree} />
             : <Dashboard tree={tree} newPage={canEdit ? newPage : undefined} />}
         </main>
       </div>
       {ws && <Search key={ws.id} ws={ws} open={overlay === 'search'} close={dismiss} follow={follow} />}
-      {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
 }
@@ -510,7 +516,13 @@ export default function App() {
     setSession(null);
     setUser(null);
   };
-  if (user === undefined) return <div className="splash">Opening CoNote...</div>;
-  if (!user) return <SignedOutView onAuth={setUser} />;
-  return <WorkspaceApp key={user.id} user={user} signOut={signOut} />;
+  return (
+    <ErrorBoundary>
+      <ToastProvider>
+        {user === undefined ? <div className="splash">Opening CoNote...</div>
+          : !user ? <SignedOutView onAuth={setUser} />
+          : <WorkspaceApp key={user.id} user={user} signOut={signOut} />}
+      </ToastProvider>
+    </ErrorBoundary>
+  );
 }
