@@ -34,4 +34,4 @@ These rules apply to all AI coding agents working in the CoNote repository (`D:\
 - **Branch Protection:** Never touch `main`, never force-push shared branches, and never push to any remote without explicit user permission.
 - **Architecture Constraints:**
   - Backend (`apps/api`): Enforce `router -> controller -> service -> schema/model` separation, use `AppError`, and share contracts via `@conote/contracts`.
-  - Frontend (`apps/web`): Keep vanilla JS/HTML5/CSS3 with state in `apps/web/src/state/store.js` and no external frameworks.
+  - Frontend (`apps/web`): React 18 + TypeScript + Vite. Style with the existing CSS tokens and classes in `apps/web/src/styles.css` and `apps/web/src/richNote.css`; do not introduce a new UI framework (no MUI, Chakra, Tailwind, etc.) or a CDN font/asset dependency.
