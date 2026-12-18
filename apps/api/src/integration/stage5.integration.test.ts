@@ -263,6 +263,16 @@ describe('Real-MongoDB Stage 5 End-to-End Integration Suite', () => {
     expect(outsiderMention.status).toBe(400);
     expect(outsiderMention.body.error.code).toBe('INVALID_MENTIONS');
 
+    // Non-members cannot read page comments or workspace unresolved counts.
+    const outsiderPageComments = await request(app)
+      .get(`/api/v1/pages/${pageId}/comments`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    expect(outsiderPageComments.status).toBe(403);
+    const outsiderCommentCounts = await request(app)
+      .get(`/api/v1/workspaces/${workspaceId}/comments/unresolved-counts`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    expect(outsiderCommentCounts.status).toBe(403);
+
     const malformedMention = await request(app)
       .post(`/api/v1/blocks/${blockId}/comments`)
       .set('Authorization', `Bearer ${owner.token}`)
@@ -370,6 +380,50 @@ describe('Real-MongoDB Stage 5 End-to-End Integration Suite', () => {
     expect(afterDelete.status).toBe(200);
     expect(afterDelete.body.data).toHaveLength(0);
     expect(afterDelete.body.meta).toEqual({ unresolvedThreads: 0, total: 0 });
+  });
+
+  it('issues Yjs tickets only to workspace members with live page access', async () => {
+    const { owner, guest, workspaceId, pageId } = await setupWorkspaceFixture();
+    const outsider = await registerUser('s5.yjs-outsider@example.com', 'Outsider Yjs');
+
+    const unauthenticated = await request(app).post(`/api/v1/pages/${pageId}/yjs-ticket`);
+    expect(unauthenticated.status).toBe(401);
+
+    const invalidPage = await request(app)
+      .post('/api/v1/pages/not-a-page-id/yjs-ticket')
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(invalidPage.status).toBe(400);
+
+    const outsiderTicket = await request(app)
+      .post(`/api/v1/pages/${pageId}/yjs-ticket`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    expect(outsiderTicket.status).toBe(403);
+
+    const ownerTicket = await request(app)
+      .post(`/api/v1/pages/${pageId}/yjs-ticket`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(ownerTicket.status).toBe(201);
+    expect(ownerTicket.body.data.ticket.length).toBeGreaterThan(16);
+    expect(new Date(ownerTicket.body.data.expiresAt).getTime()).toBeGreaterThan(Date.now());
+
+    const guestTicket = await request(app)
+      .post(`/api/v1/pages/${pageId}/yjs-ticket`)
+      .set('Authorization', `Bearer ${guest.token}`);
+    expect(guestTicket.status).toBe(201);
+
+    const outsiderPageAccess = await request(app)
+      .get(`/api/v1/pages/${pageId}`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    expect(outsiderPageAccess.status).toBe(403);
+
+    await request(app)
+      .delete(`/api/v1/pages/${pageId}`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    const deletedPageTicket = await request(app)
+      .post(`/api/v1/pages/${pageId}/yjs-ticket`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(deletedPageTicket.status).toBe(404);
+    expect(workspaceId).toBeTruthy();
   });
 
   it('manages public and private share links, expiration, and revocation', async () => {
