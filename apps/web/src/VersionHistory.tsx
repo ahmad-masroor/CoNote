@@ -18,7 +18,10 @@ const BLOCK_TYPE_LABELS: Record<Block['type'], string> = {
   code_block: 'Code block',
   quote: 'Quote',
   divider: 'Divider',
-  callout: 'Callout'
+  callout: 'Callout',
+  toggle: 'Toggle', table: 'Table', image: 'Image', file: 'File', bookmark: 'Bookmark',
+  embed: 'Embed', equation: 'Equation', columns: 'Columns', page_link: 'Page link',
+  toc: 'Table of contents', database_view: 'Database view'
 };
 
 function formatTime(iso: string): string {
