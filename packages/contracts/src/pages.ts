@@ -67,3 +67,29 @@ export const UpdatePageRequestSchema = z
   );
 
 export type UpdatePageRequest = z.infer<typeof UpdatePageRequestSchema>;
+
+export const MAX_DUPLICATE_PAGES = 100;
+export const MAX_DUPLICATE_BLOCKS = 2000;
+
+export const DuplicatePageRequestSchema = z
+  .object({
+    includeChildren: z.boolean().default(false),
+    parentPageId: z.string().trim().min(1).nullable().optional(),
+    title: z
+      .string()
+      .trim()
+      .min(1, 'Page title must not be empty')
+      .max(200, 'Page title must be at most 200 characters')
+      .optional()
+  })
+  .strict();
+
+export type DuplicatePageRequest = z.infer<typeof DuplicatePageRequestSchema>;
+
+export const DuplicatePageResponseSchema = z.object({
+  page: PageSchema,
+  pagesCreated: z.number().int().positive(),
+  blocksCreated: z.number().int().nonnegative()
+});
+
+export type DuplicatePageResponse = z.infer<typeof DuplicatePageResponseSchema>;

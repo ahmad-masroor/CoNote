@@ -13,3 +13,4 @@ export * from './imports.js';
 export * from './exports.js';
 export * from './chat-integrations.js';
 export * from './notifications.js';
+export * from './trash.js';
