@@ -56,7 +56,7 @@ Atlas M0 was not directly reachable from this work environment (`.env` uses a pl
 ## Security notes
 
 - **Share links:** public links remain strictly read-only. Logged-in `comment`/`edit` share-link capabilities are scheduled for Phase 2 with server-side enforcement; no anonymous comment/edit sessions.
-- **`GET /api/v1/users/search`:** reviewed during Phase 1. It is exact-email only (no fuzzy enumeration) but any authenticated user can probe an email to confirm whether a CoNote account exists and retrieve that user's `UserSummary` (name, avatar URL, color, email). The mention picker does **not** use it (it uses the workspace members list). Recommend restricting/removing this endpoint in Phase 7 and adding a no-leak test.
+- **`GET /api/v1/users/search`:** removed in the Phase 1 follow-up after review. It was exact-email only, but any authenticated user could confirm whether an arbitrary email had an account and retrieve that user's `UserSummary` (name, avatar URL, color, email). The mention picker uses the workspace members list; workspace invites resolve accounts server-side and are now rate-limited per actor (`INVITE_RATE_LIMIT_*`, default 20 requests / 15 minutes).
 - **Yjs ticket store** is process-memory only (single Render instance). It is bounded to 5,000 entries with lazy pruning; multi-instance scaling would require shared storage or removal of the endpoint.
 
 ## Contract and API additions

@@ -173,8 +173,8 @@ const ConfigSchema = z
     RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(100),
     AUTH_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
     AUTH_RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(10),
-    USER_SEARCH_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
-    USER_SEARCH_RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(20),
+    INVITE_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
+    INVITE_RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(20),
     IMPORT_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
     IMPORT_RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(20),
     MAX_IMPORT_FILE_SIZE_BYTES: z.coerce

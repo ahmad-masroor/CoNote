@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { createApiRateLimiter } from '../../middleware/rateLimit.js';
+import { createApiRateLimiter, createInviteRateLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth } from '../../middleware/requireAuth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import { WORKSPACE_PERMISSIONS } from '../permissions/permissions.constants.js';
@@ -26,70 +26,86 @@ import {
   WorkspaceMemberParamsSchema
 } from './workspaces.schema.js';
 
-export const workspacesRouter = Router();
+export interface WorkspacesRouterRateLimitOptions {
+  inviteWindowMs?: number;
+  inviteMax?: number;
+}
 
-workspacesRouter.use(requireAuth, createApiRateLimiter());
+export function createWorkspacesRouter(options?: WorkspacesRouterRateLimitOptions): Router {
+  const router = Router();
+  const inviteLimiter = createInviteRateLimiter({
+    windowMs: options?.inviteWindowMs,
+    max: options?.inviteMax
+  });
 
-workspacesRouter.post(
-  '/',
-  validateRequest({ body: CreateWorkspaceRequestSchema }),
-  createWorkspaceHandler
-);
+  router.use(requireAuth, createApiRateLimiter());
 
-workspacesRouter.get(
-  '/',
-  validateRequest({ query: ListWorkspacesQuerySchema }),
-  listWorkspacesHandler
-);
+  router.post(
+    '/',
+    validateRequest({ body: CreateWorkspaceRequestSchema }),
+    createWorkspaceHandler
+  );
 
-workspacesRouter.get(
-  '/:id',
-  validateRequest({ params: WorkspaceIdParamSchema }),
-  requireWorkspaceMember(),
-  getWorkspaceHandler
-);
+  router.get(
+    '/',
+    validateRequest({ query: ListWorkspacesQuerySchema }),
+    listWorkspacesHandler
+  );
 
-workspacesRouter.patch(
-  '/:id',
-  validateRequest({ params: WorkspaceIdParamSchema, body: UpdateWorkspaceRequestSchema }),
-  requireWorkspaceRole(WORKSPACE_PERMISSIONS.MANAGE_SETTINGS),
-  updateWorkspaceHandler
-);
+  router.get(
+    '/:id',
+    validateRequest({ params: WorkspaceIdParamSchema }),
+    requireWorkspaceMember(),
+    getWorkspaceHandler
+  );
 
-workspacesRouter.delete(
-  '/:id',
-  validateRequest({ params: WorkspaceIdParamSchema }),
-  requireWorkspaceRole(WORKSPACE_PERMISSIONS.ARCHIVE_WORKSPACE),
-  deleteWorkspaceHandler
-);
+  router.patch(
+    '/:id',
+    validateRequest({ params: WorkspaceIdParamSchema, body: UpdateWorkspaceRequestSchema }),
+    requireWorkspaceRole(WORKSPACE_PERMISSIONS.MANAGE_SETTINGS),
+    updateWorkspaceHandler
+  );
 
-workspacesRouter.get(
-  '/:id/members',
-  validateRequest({ params: WorkspaceIdParamSchema, query: PaginationQuerySchema }),
-  requireWorkspaceMember(),
-  listWorkspaceMembersHandler
-);
+  router.delete(
+    '/:id',
+    validateRequest({ params: WorkspaceIdParamSchema }),
+    requireWorkspaceRole(WORKSPACE_PERMISSIONS.ARCHIVE_WORKSPACE),
+    deleteWorkspaceHandler
+  );
 
-workspacesRouter.post(
-  '/:id/members',
-  validateRequest({ params: WorkspaceIdParamSchema, body: InviteWorkspaceMemberRequestSchema }),
-  requireWorkspaceRole(WORKSPACE_PERMISSIONS.INVITE_MEMBERS),
-  inviteWorkspaceMemberHandler
-);
+  router.get(
+    '/:id/members',
+    validateRequest({ params: WorkspaceIdParamSchema, query: PaginationQuerySchema }),
+    requireWorkspaceMember(),
+    listWorkspaceMembersHandler
+  );
 
-workspacesRouter.patch(
-  '/:id/members/:userId',
-  validateRequest({
-    params: WorkspaceMemberParamsSchema,
-    body: UpdateWorkspaceMemberRoleRequestSchema
-  }),
-  requireWorkspaceRole(WORKSPACE_PERMISSIONS.INVITE_MEMBERS),
-  updateWorkspaceMemberRoleHandler
-);
+  router.post(
+    '/:id/members',
+    inviteLimiter,
+    validateRequest({ params: WorkspaceIdParamSchema, body: InviteWorkspaceMemberRequestSchema }),
+    requireWorkspaceRole(WORKSPACE_PERMISSIONS.INVITE_MEMBERS),
+    inviteWorkspaceMemberHandler
+  );
 
-workspacesRouter.delete(
-  '/:id/members/:userId',
-  validateRequest({ params: WorkspaceMemberParamsSchema }),
-  requireWorkspaceMember(),
-  removeWorkspaceMemberHandler
-);
+  router.patch(
+    '/:id/members/:userId',
+    validateRequest({
+      params: WorkspaceMemberParamsSchema,
+      body: UpdateWorkspaceMemberRoleRequestSchema
+    }),
+    requireWorkspaceRole(WORKSPACE_PERMISSIONS.INVITE_MEMBERS),
+    updateWorkspaceMemberRoleHandler
+  );
+
+  router.delete(
+    '/:id/members/:userId',
+    validateRequest({ params: WorkspaceMemberParamsSchema }),
+    requireWorkspaceMember(),
+    removeWorkspaceMemberHandler
+  );
+
+  return router;
+}
+
+export const workspacesRouter = createWorkspacesRouter();

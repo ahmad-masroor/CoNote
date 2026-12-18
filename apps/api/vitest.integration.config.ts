@@ -16,7 +16,7 @@ export default defineConfig({
       MONGO_URI: testUri,
       AUTH_RATE_LIMIT_MAX_REQUESTS: '1000',
       RATE_LIMIT_MAX_REQUESTS: '1000',
-      USER_SEARCH_RATE_LIMIT_MAX_REQUESTS: '1000'
+      INVITE_RATE_LIMIT_MAX_REQUESTS: '1000'
     }
   }
 });

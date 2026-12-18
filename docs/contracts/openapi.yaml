@@ -268,24 +268,6 @@ paths:
         '200':
           description: Updated user profile
 
-  /api/v1/users/search:
-    get:
-      summary: Search users by email or name
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: email
-          in: query
-          schema:
-            type: string
-        - name: q
-          in: query
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Matching user summaries
-
   /api/v1/workspaces:
     get:
       summary: List workspaces for the authenticated user

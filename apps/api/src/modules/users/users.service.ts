@@ -1,8 +1,6 @@
-import type { UpdateProfileRequest, User, UserSummary } from '@conote/contracts';
+import type { UpdateProfileRequest, User } from '@conote/contracts';
 import { AppError } from '../../middleware/errorHandler.js';
-import { toPublicUser, toUserSummary, UserModel, type UserLean } from './users.model.js';
-
-const EMAIL_FORMAT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+import { toPublicUser, UserModel, type UserLean } from './users.model.js';
 
 export async function getUserProfileById(userId: string): Promise<User> {
   const user = await UserModel.findById(userId).lean<UserLean>().exec();
@@ -31,7 +29,7 @@ export async function updateUserProfile(
   const updated = await UserModel.findByIdAndUpdate(
     userId,
     { $set: updateFields },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   )
     .lean<UserLean>()
     .exec();
@@ -41,14 +39,4 @@ export async function updateUserProfile(
   }
 
   return toPublicUser(updated);
-}
-
-export async function searchUsers(query: string): Promise<UserSummary[]> {
-  const normalizedEmail = query.trim().toLowerCase();
-  if (!EMAIL_FORMAT_REGEX.test(normalizedEmail)) {
-    return [];
-  }
-
-  const user = await UserModel.findOne({ email: normalizedEmail }).lean<UserLean>().exec();
-  return user ? [toUserSummary(user)] : [];
 }
