@@ -1,3 +1,5 @@
+import type {Block} from '@conote/contracts';
+import {serializeBlocksToMarkdown} from '../exports/exports.service.js';
 import { describe, expect, it } from 'vitest';
 import { parseAiChatToBlocks } from './parsers/aiChat.parser.js';
 import { parseMarkdownToBlocks } from './parsers/markdown.parser.js';
@@ -145,4 +147,13 @@ describe('Import parsers & sanitization', () => {
     expect(gemini.sourceType).toBe('gemini');
     expect(gemini.blocks.map((b) => b.type)).toEqual(['callout', 'code_block']);
   });
+});
+
+it('round trips extended blocks via readable Markdown with structured metadata',()=>{
+ const types:Block['type'][]=['toggle','table','image','file','bookmark','embed','equation','columns','page_link','toc','database_view'];
+ const drafts=types.map(type=>({type,content:'Example',properties:{grid:[['Name'],['Ada']],children:['a']}}));
+ const md=serializeBlocksToMarkdown(drafts as unknown as Block[]);
+ expect(md).toContain('| Ada |');
+ expect(parseMarkdownToBlocks(md)).toEqual(drafts);
+ expect(parseMarkdownToBlocks('| Heading |\n| --- |\n| First |')[0].properties.grid).toEqual([['Heading'],['First']]);
 });
