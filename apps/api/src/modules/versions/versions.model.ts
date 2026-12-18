@@ -1,5 +1,5 @@
 import mongoose, { Schema, type Document, type Types } from 'mongoose';
-import type { Block, VersionSnapshotDetail, VersionSnapshotSummary } from '@conote/contracts';
+import type { Block, UserSummary, VersionSnapshotDetail, VersionSnapshotSummary } from '@conote/contracts';
 
 export type VersionSnapshotSummaryDto = VersionSnapshotSummary;
 export type VersionSnapshotDetailDto = VersionSnapshotDetail;
@@ -12,6 +12,7 @@ export interface VersionSnapshotDocument extends Document<Types.ObjectId> {
   title: string | null;
   blocksData: Block[];
   isAutomatic: boolean;
+  isPreRestore: boolean;
   createdBy: Types.ObjectId;
   createdAt: Date;
 }
@@ -48,6 +49,10 @@ const versionSnapshotSchema = new Schema<VersionSnapshotDocument>(
       type: Boolean,
       default: false
     },
+    isPreRestore: {
+      type: Boolean,
+      default: false
+    },
     createdBy: {
       type: Schema.Types.ObjectId,
       ref: 'User',
@@ -76,6 +81,7 @@ export interface VersionSnapshotLean {
   title?: string | null;
   blocksData: Block[];
   isAutomatic?: boolean;
+  isPreRestore?: boolean;
   createdBy: Types.ObjectId | string;
   createdAt: Date | string;
 }
@@ -84,7 +90,10 @@ function toIso(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : value;
 }
 
-export function toVersionSummaryDto(doc: VersionSnapshotLean): VersionSnapshotSummaryDto {
+export function toVersionSummaryDto(
+  doc: VersionSnapshotLean,
+  author?: UserSummary
+): VersionSnapshotSummaryDto {
   return {
     id: String(doc._id),
     pageId: String(doc.pageId),
@@ -93,14 +102,19 @@ export function toVersionSummaryDto(doc: VersionSnapshotLean): VersionSnapshotSu
     title: doc.title ?? null,
     blockCount: Array.isArray(doc.blocksData) ? doc.blocksData.length : 0,
     isAutomatic: Boolean(doc.isAutomatic),
+    isPreRestore: Boolean(doc.isPreRestore),
+    ...(author ? { author } : {}),
     createdBy: String(doc.createdBy),
     createdAt: toIso(doc.createdAt)
   };
 }
 
-export function toVersionDetailDto(doc: VersionSnapshotLean): VersionSnapshotDetailDto {
+export function toVersionDetailDto(
+  doc: VersionSnapshotLean,
+  author?: UserSummary
+): VersionSnapshotDetailDto {
   return {
-    ...toVersionSummaryDto(doc),
+    ...toVersionSummaryDto(doc, author),
     blocksData: Array.isArray(doc.blocksData) ? doc.blocksData : []
   };
 }

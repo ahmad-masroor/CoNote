@@ -6,12 +6,14 @@ import {
   createPageVersionHandler,
   getPageVersionByIdHandler,
   listPageVersionsHandler,
+  renamePageVersionHandler,
   restorePageVersionHandler
 } from './versions.controller.js';
 import {
   CreateVersionRequestSchema,
   ListVersionsQuerySchema,
   RestorePageVersionParamsSchema,
+  UpdateVersionRequestSchema,
   VersionIdParamSchema,
   VersionsPageParamSchema
 } from './versions.schema.js';
@@ -55,6 +57,12 @@ export function createVersionsRouter(): Router {
     '/:id',
     validateRequest({ params: VersionIdParamSchema }),
     getPageVersionByIdHandler
+  );
+
+  router.patch(
+    '/:id',
+    validateRequest({ params: VersionIdParamSchema, body: UpdateVersionRequestSchema }),
+    renamePageVersionHandler
   );
 
   return router;

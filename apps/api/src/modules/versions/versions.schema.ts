@@ -1,8 +1,10 @@
 import { z } from 'zod';
 export {
   CreateVersionRequestSchema,
+  UpdateVersionRequestSchema,
   PaginationQuerySchema as ListVersionsQuerySchema,
-  type CreateVersionRequest
+  type CreateVersionRequest,
+  type UpdateVersionRequest
 } from '@conote/contracts';
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;

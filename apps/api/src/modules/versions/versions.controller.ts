@@ -1,9 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { CreateVersionRequest, PaginationQuery } from '@conote/contracts';
+import type { CreateVersionRequest, PaginationQuery, UpdateVersionRequest } from '@conote/contracts';
 import {
   createPageVersion,
   getPageVersionById,
   listPageVersions,
+  renamePageVersion,
   restorePageVersion
 } from './versions.service.js';
 
@@ -52,6 +53,26 @@ export async function getPageVersionByIdHandler(
 ): Promise<void> {
   try {
     const version = await getPageVersionById(req.params.id, req.user!.id);
+    res.status(200).json({
+      success: true,
+      data: version
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function renamePageVersionHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const version = await renamePageVersion(
+      req.params.id,
+      req.user!.id,
+      req.body as UpdateVersionRequest
+    );
     res.status(200).json({
       success: true,
       data: version

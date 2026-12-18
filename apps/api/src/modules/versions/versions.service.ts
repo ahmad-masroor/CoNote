@@ -4,14 +4,17 @@ import type {
   CreateVersionRequest,
   PaginationMeta,
   PaginationQuery,
+  UpdateVersionRequest,
   VersionSnapshotDetail,
   VersionSnapshotSummary
 } from '@conote/contracts';
+import { logger } from '../../lib/logger.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import { BlockModel, toBlockDto, type BlockLean } from '../blocks/blocks.model.js';
 import { WORKSPACE_PERMISSIONS } from '../permissions/permissions.constants.js';
 import { assertPageAccess } from '../permissions/permissions.service.js';
 import { getRealtimeBroadcaster } from '../realtime/realtime.broadcaster.js';
+import { toUserSummary, UserModel, type UserLean } from '../users/users.model.js';
 import {
   toVersionDetailDto,
   toVersionSummaryDto,
@@ -20,6 +23,68 @@ import {
 } from './versions.model.js';
 
 export const AUTO_SNAPSHOT_INTERVAL_MS = 10 * 60 * 1000;
+export const MAX_SNAPSHOTS_PER_PAGE = 50;
+export const KEEP_NEWEST_AUTO_SNAPSHOTS = 10;
+
+export function chooseAutoSnapshotsToKeep(
+  snapshots: ReadonlyArray<{ id: string; createdAt: Date | string }>
+): string[] {
+  const kept: string[] = [];
+  const seenDays = new Set<string>();
+  snapshots.slice(0, MAX_SNAPSHOTS_PER_PAGE).forEach((snapshot, index) => {
+    if (index < KEEP_NEWEST_AUTO_SNAPSHOTS) {
+      kept.push(snapshot.id);
+      return;
+    }
+    const day = new Date(snapshot.createdAt).toISOString().slice(0, 10);
+    if (!seenDays.has(day)) {
+      seenDays.add(day);
+      kept.push(snapshot.id);
+    }
+  });
+  return kept;
+}
+
+async function loadAuthorSummaryMap(
+  userIds: string[]
+): Promise<Map<string, ReturnType<typeof toUserSummary>>> {
+  const uniqueIds = [...new Set(userIds)].filter((id) => id.length > 0);
+  if (uniqueIds.length === 0) return new Map();
+  const users = await UserModel.find({ _id: { $in: uniqueIds } }).lean<UserLean[]>().exec();
+  const map = new Map<string, ReturnType<typeof toUserSummary>>();
+  for (const user of users) {
+    map.set(String(user._id), toUserSummary(user));
+  }
+  return map;
+}
+
+export async function prunePageSnapshots(pageId: string): Promise<{ deletedCount: number }> {
+  const candidates = await VersionSnapshotModel.find({
+    pageId,
+    isAutomatic: true,
+    isPreRestore: false,
+    title: null
+  })
+    .sort({ versionNumber: -1 })
+    .limit(MAX_SNAPSHOTS_PER_PAGE)
+    .select('_id createdAt')
+    .lean<Array<{ _id: unknown; createdAt: Date | string }>>()
+    .exec();
+
+  const keepIds = chooseAutoSnapshotsToKeep(
+    candidates.map((snapshot) => ({ id: String(snapshot._id), createdAt: snapshot.createdAt }))
+  );
+
+  const result = await VersionSnapshotModel.deleteMany({
+    pageId,
+    isAutomatic: true,
+    isPreRestore: false,
+    title: null,
+    _id: { $nin: keepIds }
+  }).exec();
+
+  return { deletedCount: result.deletedCount ?? 0 };
+}
 
 function buildPaginationMeta(page: number, limit: number, total: number): PaginationMeta {
   const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
@@ -64,8 +129,11 @@ export async function listPageVersions(
       .exec()
   ]);
 
+  const authorMap = await loadAuthorSummaryMap(snapshots.map((snapshot) => String(snapshot.createdBy)));
   return {
-    items: snapshots.map(toVersionSummaryDto),
+    items: snapshots.map((snapshot) =>
+      toVersionSummaryDto(snapshot, authorMap.get(String(snapshot.createdBy)))
+    ),
     meta: buildPaginationMeta(query.page, query.limit, total)
   };
 }
@@ -76,6 +144,7 @@ async function capturePageSnapshot(options: {
   userId: string;
   title: string | null;
   isAutomatic: boolean;
+  isPreRestore?: boolean;
 }): Promise<VersionSnapshotSummary> {
   const activeBlocks = await BlockModel.find({
     pageId: options.pageId,
@@ -103,9 +172,19 @@ async function capturePageSnapshot(options: {
         title: options.title,
         blocksData,
         isAutomatic: options.isAutomatic,
+        isPreRestore: options.isPreRestore ?? false,
         createdBy: options.userId
       });
-      return toVersionSummaryDto(created.toObject() as VersionSnapshotLean);
+      const summary = toVersionSummaryDto(created.toObject() as VersionSnapshotLean);
+      try {
+        await prunePageSnapshots(options.pageId);
+      } catch (error) {
+        logger.warn('Version snapshot pruning failed', {
+          pageId: options.pageId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+      return summary;
     } catch (error) {
       if (isDuplicateKeyError(error) && attempt < 2) {
         continue;
@@ -184,7 +263,53 @@ export async function getPageVersionById(
 
   await assertPageAccess(String(snapshot.pageId), userId, WORKSPACE_PERMISSIONS.VIEW_WORKSPACE);
 
-  return toVersionDetailDto(snapshot);
+  const author = await UserModel.findById(snapshot.createdBy).lean<UserLean>().exec();
+  return toVersionDetailDto(snapshot, author ? toUserSummary(author) : undefined);
+}
+
+export async function renamePageVersion(
+  versionId: string,
+  userId: string,
+  input: UpdateVersionRequest
+): Promise<VersionSnapshotSummary> {
+  const snapshot = await VersionSnapshotModel.findById(versionId)
+    .lean<VersionSnapshotLean>()
+    .exec();
+  if (!snapshot) {
+    throw new AppError('Version snapshot not found', 404, 'VERSION_NOT_FOUND');
+  }
+
+  const { workspace } = await assertPageAccess(
+    String(snapshot.pageId),
+    userId,
+    WORKSPACE_PERMISSIONS.EDIT_CONTENT,
+    {
+      requireActiveWorkspace: true,
+      deletedPageBehavior: 'bad_request'
+    }
+  );
+
+  const updated = await VersionSnapshotModel.findOneAndUpdate(
+    { _id: versionId, pageId: snapshot.pageId, workspaceId: workspace._id },
+    { $set: { title: input.title } },
+    { returnDocument: 'after', runValidators: true }
+  )
+    .lean<VersionSnapshotLean>()
+    .exec();
+
+  if (!updated) {
+    throw new AppError('Version snapshot not found', 404, 'VERSION_NOT_FOUND');
+  }
+
+  const author = await UserModel.findById(updated.createdBy).lean<UserLean>().exec();
+  const dto = toVersionSummaryDto(updated, author ? toUserSummary(author) : undefined);
+
+  getRealtimeBroadcaster().emitPageEvent(String(snapshot.pageId), 'server:version_updated', {
+    pageId: String(snapshot.pageId),
+    version: dto
+  });
+
+  return dto;
 }
 
 export async function restorePageVersion(
@@ -213,6 +338,16 @@ export async function restorePageVersion(
   if (!snapshot) {
     throw new AppError('Version snapshot not found', 404, 'VERSION_NOT_FOUND');
   }
+
+  // Preserve the current page before overwriting it with the restored snapshot.
+  await capturePageSnapshot({
+    pageId,
+    workspaceId: String(workspace._id),
+    userId,
+    title: null,
+    isAutomatic: false,
+    isPreRestore: true
+  });
 
   const snapshotBlocks = Array.isArray(snapshot.blocksData) ? snapshot.blocksData : [];
   const targetBlockIds = new Set(snapshotBlocks.map((b) => b.id));

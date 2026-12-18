@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { config } from '../config/index.js';
 import { createRealtimeGateway, type RealtimeGateway } from '../modules/realtime/socket.server.js';
 import { VersionSnapshotModel } from '../modules/versions/versions.model.js';
+import { prunePageSnapshots } from '../modules/versions/versions.service.js';
 import {
   clearTestDatabase,
   connectTestDatabase,
@@ -435,7 +436,7 @@ describe('Real-MongoDB Stage 5 End-to-End Integration Suite', () => {
   });
 
   it('creates version snapshots, restores blocks atomically, broadcasts via socket, and supports workspace search', async () => {
-    const { owner, member, workspaceId, pageId } = await setupWorkspaceFixture();
+    const { owner, member, guest, workspaceId, pageId } = await setupWorkspaceFixture();
 
     const b1Res = await request(app)
       .post(`/api/v1/pages/${pageId}/blocks`)
@@ -489,20 +490,128 @@ describe('Real-MongoDB Stage 5 End-to-End Integration Suite', () => {
     expect(restoreRes.body.data.blocks[0].content).toBe('Snapshot baseline content alpha');
     expect((await restoredEventPromise).versionNumber).toBe(2);
 
-    // Version list & detail endpoints work (1 manual + 1 debounced auto-snapshot).
+    // Version list & detail endpoints work: restore saved a pre-restore snapshot,
+    // plus the manual snapshot and the original debounced auto-snapshot.
     const listVersions = await request(app)
       .get(`/api/v1/pages/${pageId}/versions`)
       .set('Authorization', `Bearer ${member.token}`);
     expect(listVersions.status).toBe(200);
-    expect(listVersions.body.data).toHaveLength(2);
+    expect(listVersions.body.data).toHaveLength(3);
+    expect(listVersions.body.data[0].isPreRestore).toBe(true);
     expect(listVersions.body.data[0].isAutomatic).toBe(false);
-    expect(listVersions.body.data[1].isAutomatic).toBe(true);
+    expect(listVersions.body.data[1].title).toBe('Baseline v1');
+    expect(listVersions.body.data[1].isAutomatic).toBe(false);
+    expect(listVersions.body.data[1].author?.id).toBe(owner.user.id);
+    expect(listVersions.body.data[2].isAutomatic).toBe(true);
+
+    // Rename a version: member allowed, guest forbidden.
+    const guestRename = await request(app)
+      .patch(`/api/v1/versions/${versionId}`)
+      .set('Authorization', `Bearer ${guest.token}`)
+      .send({ title: 'Guest rename' });
+    expect(guestRename.status).toBe(403);
+
+    const memberRename = await request(app)
+      .patch(`/api/v1/versions/${versionId}`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .send({ title: 'Renamed Baseline' });
+    expect(memberRename.status).toBe(200);
+    expect(memberRename.body.data.title).toBe('Renamed Baseline');
 
     const getVersion = await request(app)
       .get(`/api/v1/versions/${versionId}`)
       .set('Authorization', `Bearer ${member.token}`);
     expect(getVersion.status).toBe(200);
     expect(getVersion.body.data.blocksData).toHaveLength(1);
+    expect(getVersion.body.data.title).toBe('Renamed Baseline');
+  });
+
+  it('prunes old automatic snapshots boundedly and idempotently while keeping named and pre-restore snapshots', async () => {
+    const { owner, workspaceId, pageId } = await setupWorkspaceFixture();
+
+    const workspaceObjectId = new Types.ObjectId(workspaceId);
+    const pageObjectId = new Types.ObjectId(pageId);
+    const ownerObjectId = new Types.ObjectId(owner.user.id);
+    const baseTime = Date.UTC(2026, 0, 1, 12, 0, 0);
+
+    type InsertedSnapshot = {
+      _id: Types.ObjectId;
+      pageId: Types.ObjectId;
+      workspaceId: Types.ObjectId;
+      versionNumber: number;
+      title: string | null;
+      blocksData: unknown[];
+      isAutomatic: boolean;
+      isPreRestore: boolean;
+      createdBy: Types.ObjectId;
+      createdAt: Date;
+    };
+    const docs: InsertedSnapshot[] = Array.from({ length: 60 }, (_, index) => {
+      const versionNumber = index + 1;
+      return {
+        _id: new Types.ObjectId(),
+        pageId: pageObjectId,
+        workspaceId: workspaceObjectId,
+        versionNumber,
+        title: null,
+        blocksData: [],
+        isAutomatic: true,
+        isPreRestore: false,
+        createdBy: ownerObjectId,
+        createdAt: new Date(baseTime + versionNumber * 24 * 60 * 60 * 1000)
+      };
+    });
+    docs.push(
+      {
+        _id: new Types.ObjectId(),
+        pageId: pageObjectId,
+        workspaceId: workspaceObjectId,
+        versionNumber: 61,
+        title: 'Keep named auto',
+        blocksData: [],
+        isAutomatic: true,
+        isPreRestore: false,
+        createdBy: ownerObjectId,
+        createdAt: new Date(baseTime + 61 * 24 * 60 * 60 * 1000)
+      },
+      {
+        _id: new Types.ObjectId(),
+        pageId: pageObjectId,
+        workspaceId: workspaceObjectId,
+        versionNumber: 62,
+        title: null,
+        blocksData: [],
+        isAutomatic: false,
+        isPreRestore: true,
+        createdBy: ownerObjectId,
+        createdAt: new Date(baseTime + 62 * 24 * 60 * 60 * 1000)
+      }
+    );
+    await VersionSnapshotModel.collection.insertMany(docs);
+
+    // A manual snapshot triggers pruning.
+    const manualRes = await request(app)
+      .post(`/api/v1/pages/${pageId}/versions`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ title: 'After prune trigger' });
+    expect(manualRes.status).toBe(201);
+    expect(manualRes.body.data.versionNumber).toBe(63);
+
+    const remaining = await VersionSnapshotModel.find({ pageId }).select('versionNumber title').lean().exec();
+    const numbers = remaining.map((snapshot) => snapshot.versionNumber).sort((a, b) => a - b);
+    expect(numbers).toHaveLength(53);
+    expect(numbers).toContain(11);
+    expect(numbers).toContain(60);
+    expect(numbers).toContain(61);
+    expect(numbers).toContain(62);
+    expect(numbers).toContain(63);
+    expect(numbers).not.toContain(1);
+    expect(numbers).not.toContain(10);
+
+    const secondPrune = await prunePageSnapshots(pageId);
+    expect(secondPrune.deletedCount).toBe(0);
+    const afterSecond = await VersionSnapshotModel.find({ pageId }).lean().exec();
+    expect(afterSecond).toHaveLength(53);
   });
 
   it('throttles automatic snapshots to once per 10 minutes and exports sanitized Markdown/JSON round-trip', async () => {
