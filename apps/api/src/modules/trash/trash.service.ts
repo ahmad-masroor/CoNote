@@ -13,6 +13,7 @@ import {
 } from '@conote/contracts';
 import mongoose from 'mongoose';
 import { logger } from '../../lib/logger.js';
+import { purgeTrashedDatabases } from '../databases/databases.service.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import { BlockBatchReceiptModel } from '../blocks/blockBatchReceipt.model.js';
 import { BlockModel } from '../blocks/blocks.model.js';
@@ -104,6 +105,7 @@ export async function purgeExpiredTrash(
   now = new Date()
 ): Promise<{ deletedPages: number; deletedBlocks: number; hasMore: boolean }> {
   const cutoff = new Date(now.getTime() - TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  await purgeTrashedDatabases(workspaceId, cutoff);
   let deletedPages = 0;
   let deletedBlocks = 0;
   let batches = 0;
@@ -266,6 +268,7 @@ export async function emptyTrashForUser(
     if (deleted.length < TRASH_PURGE_BATCH_SIZE) break;
   }
 
+  await purgeTrashedDatabases(workspaceId,new Date());
   const remaining = await PageModel.exists({ workspaceId, isDeleted: true }).exec();
   if (deletedPages > 0) emitTrashUpdated(workspaceId);
   return {

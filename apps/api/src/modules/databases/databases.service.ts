@@ -40,7 +40,8 @@ function changed(db: DatabaseLean, trash = false) {
 async function access(id: string, userId: string, permission = roles.EDIT_CONTENT, isDeleted = false) {
   const db = await DatabaseModel.findOne({ _id: id, isDeleted }).lean<DatabaseLean>();
   if (!db) throw new AppError('Database not found', 404, 'DATABASE_NOT_FOUND');
-  await assertWorkspaceAccess(String(db.workspaceId), userId, permission);
+  const { workspace } = await assertWorkspaceAccess(String(db.workspaceId), userId, permission);
+  if (workspace.isArchived && permission !== roles.VIEW_WORKSPACE) invalid('Workspace is archived');
   return db;
 }
 
@@ -86,7 +87,8 @@ export async function listDatabases(workspaceId: string, userId: string, isDelet
 }
 
 export async function createDatabase(workspaceId: string, userId: string, input: CreateDatabaseBody) {
-  await assertWorkspaceAccess(workspaceId, userId, roles.EDIT_CONTENT);
+  const { workspace } = await assertWorkspaceAccess(workspaceId, userId, roles.EDIT_CONTENT);
+  if (workspace.isArchived) invalid('Workspace is archived');
   const base = input.name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -186,7 +188,7 @@ export async function updateDatabase(id: string, userId: string, input: Partial<
     const saved = await DatabaseModel.findOneAndUpdate(
       { _id: id, isDeleted: false, updatedAt: db.updatedAt },
       { $set: { ...input, updatedBy: userId } },
-      { new: true, session }
+      { returnDocument: 'after', session }
     );
     if (!saved) throw new AppError('Reload database properties', 409, 'VERSION_CONFLICT');
     if (removed.length) {
@@ -324,7 +326,7 @@ export async function updateDatabaseRow(
         },
         $inc: { version: 1 }
       },
-      { new: true, session }
+      { returnDocument: 'after', session }
     );
     if (!updated)
       throw new AppError('This row changed. Review the latest values and retry.', 409, 'VERSION_CONFLICT');
@@ -372,7 +374,7 @@ export async function updateDatabaseView(
   const view = await DatabaseViewModel.findOneAndUpdate(
     { _id: viewId, databaseId, isDeleted: false },
     { $set: { ...input, updatedBy: userId, ...(remove && { isDeleted: true, deletedAt: new Date() }) } },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!view) throw new AppError('View not found', 404, 'DATABASE_VIEW_NOT_FOUND');
   changed(db);
@@ -381,4 +383,29 @@ export async function updateDatabaseView(
 
 export async function deleteDatabaseView(databaseId: string, viewId: string, userId: string) {
   await updateDatabaseView(databaseId, viewId, userId, {}, true);
+}
+
+export async function purgeDatabase(id: string, userId?: string, cutoff?: Date) {
+  const db = userId
+    ? await access(id, userId, roles.MANAGE_SETTINGS, true)
+    : await DatabaseModel.findOne({ _id: id, isDeleted: true, deletedAt: { $lte: cutoff } });
+  if (!db) return;
+  await withOptionalTransaction(async (session) => {
+    const removed = await DatabaseModel.deleteOne({
+      _id: id,
+      isDeleted: true,
+      deletedAt: db.deletedAt
+    }).session(session);
+    if (!removed.deletedCount) return;
+    await DatabaseRowModel.deleteMany({ databaseId: id }).session(session);
+    await DatabaseViewModel.deleteMany({ databaseId: id }).session(session);
+  });
+  changed(db, true);
+}
+
+export async function purgeTrashedDatabases(workspaceId: string, cutoff: Date) {
+  const expired = await DatabaseModel.find({ workspaceId, isDeleted: true, deletedAt: { $lte: cutoff } })
+    .limit(50)
+    .select('_id');
+  for (const item of expired) await purgeDatabase(String(item._id), undefined, cutoff);
 }

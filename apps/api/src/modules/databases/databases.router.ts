@@ -13,6 +13,7 @@ import {
   deleteDatabaseHandler,
   deleteDatabaseRowHandler,
   deleteDatabaseViewHandler,
+  purgeDatabaseHandler,
   getRowHandler,
   restoreDatabaseHandler,
   getDatabaseWithRowsHandler,
@@ -120,4 +121,10 @@ databasesRouter.delete(
   '/:id/views/:viewId',
   validateRequest({ params: DatabaseViewParamSchema }),
   deleteDatabaseViewHandler
+);
+
+databasesRouter.delete(
+  '/:id/permanent',
+  validateRequest({ params: DatabaseIdParamSchema }),
+  purgeDatabaseHandler
 );

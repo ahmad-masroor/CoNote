@@ -133,10 +133,14 @@ describe('Database workspace and row isolation', () => {
       .post(path + '/restore')
       .set(limited)
       .expect(403);
+    await request(app).delete(path + '/permanent').set(limited).expect(403);
     await request(app)
       .post(path + '/restore')
       .set(auth)
       .expect(200);
     expect((await request(app).get(path).set(auth)).body.data.total).toBe(1);
+    await request(app).delete(path).set(auth).expect(200);
+    await request(app).delete(path + '/permanent').set(auth).expect(200);
+    await request(app).post(path + '/restore').set(auth).expect(404);
   });
 });

@@ -146,7 +146,7 @@ export default function TrashPage({
 
   async function emptyTrash() {
     if (!canPurge || emptying) return;
-    if (!window.confirm('Permanently delete every page in trash? This cannot be undone.')) return;
+    if (!window.confirm('Permanently delete all pages and databases in trash? This cannot be undone.')) return;
     setEmptying(true);
     try {
       const result = await api.del<EmptyTrashResult>(`/workspaces/${workspace.id}/trash`);
@@ -175,6 +175,7 @@ export default function TrashPage({
       {databases.filter(db => db.name.toLowerCase().includes(query.toLowerCase())).map(db =>
         <div className="db-tools" key={db.id}>Database · {db.name}
           {canRestore && <button className="btn ghost" onClick={() => api.post('/databases/'+db.id+'/restore').then(load).catch(e => notify(e.message))}>Restore</button>}
+          {canPurge && <button className="btn ghost" onClick={() => { if (confirm("Delete database and rows forever?")) void api.del("/databases/"+db.id+"/permanent").then(load).catch(e => notify(e.message)); }}>Delete forever</button>}
         </div>)}
       <div className="trash-controls">
         <label className="trash-search">
@@ -183,7 +184,7 @@ export default function TrashPage({
             type="search"
             maxLength={100}
             value={searchInput}
-            placeholder="Search deleted page titles"
+            placeholder="Search pages and databases"
             onChange={(event) => setSearchInput(event.target.value)}
           />
         </label>
@@ -195,7 +196,7 @@ export default function TrashPage({
             <button
               type="button"
               className="btn danger-solid"
-              disabled={emptying || loading || !items?.length}
+              disabled={emptying || loading || (!items?.length && !databases.length)}
               onClick={() => void emptyTrash()}
             >
               {emptying ? 'Emptying…' : 'Empty trash'}

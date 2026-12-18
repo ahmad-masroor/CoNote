@@ -14,6 +14,7 @@ import {
   deleteDatabase,
   deleteDatabaseRow,
   deleteDatabaseView,
+  purgeDatabase,
   getDatabaseRow,
   getDatabaseWithRows,
   listDatabases,
@@ -189,6 +190,15 @@ export async function restoreDatabaseHandler(req: Request, res: Response, next: 
 export async function getRowHandler(req: Request, res: Response, next: NextFunction) {
   try {
     res.json({ success: true, data: await getDatabaseRow(req.params.id, req.params.rowId, req.user!.id) });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function purgeDatabaseHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    await purgeDatabase(req.params.id, req.user!.id);
+    res.json({ success: true, data: { deleted: true } });
   } catch (error) {
     next(error);
   }
