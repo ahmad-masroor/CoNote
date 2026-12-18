@@ -192,7 +192,7 @@ Historical snapshots of a page and its blocks. Automatic snapshots are created a
 - `{ pageId: 1, versionNumber: -1 }` (unique)
 - `{ pageId: 1, isAutomatic: 1, createdAt: -1 }`
 
-**Retention policy:** On every snapshot creation, automatic snapshots (candidates: `isAutomatic: true`, `title: null`, `isPreRestore: false`) are pruned: the newest 10 automatic snapshots are always kept, beyond those at most one automatic snapshot per UTC day is kept, and only the newest 50 automatic snapshots are considered (older ones are deleted). Manual snapshots, named versions (`title != null`, including named automatic snapshots), and pre-restore snapshots are exempt from pruning. Pruning is bounded and idempotent. Snapshots are currently stored uncompressed (gzip compression remains deferred in `DEFERRED_DECISIONS.md`).
+**Retention policy:** On every snapshot creation, automatic snapshots (candidates: `isAutomatic: true`, `title: null`, `isPreRestore: false`) are pruned: the newest 10 automatic snapshots are always kept, beyond those at most one automatic snapshot per UTC day is kept, and only the newest 50 automatic snapshots are considered (older ones are deleted). Pre-restore snapshots (`isPreRestore: true`) are pruned separately to the newest **10 per page**. Manual snapshots (`isAutomatic: false`, `isPreRestore: false`) and named versions (`title != null`, including named automatic snapshots) are not automatically pruned but are capped at **100 per page**: creating a manual snapshot or naming an unnamed automatic snapshot when 100 already exist is rejected with `409 VERSION_LIMIT_REACHED`. Pruning is bounded and idempotent. Snapshots are currently stored uncompressed (gzip compression remains deferred in `DEFERRED_DECISIONS.md`).
 
 ---
 

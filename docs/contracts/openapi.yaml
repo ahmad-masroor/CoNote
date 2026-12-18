@@ -1086,6 +1086,8 @@ paths:
       responses:
         '201':
           description: Snapshot created
+        '409':
+          description: Manual/named version limit reached (`VERSION_LIMIT_REACHED`; max 100 per page)
 
   /api/v1/versions/{id}:
     get:
@@ -1129,6 +1131,8 @@ paths:
           description: Renamed snapshot summary
         '403':
           description: Guest or non-member cannot rename (`INSUFFICIENT_PERMISSIONS`/`FORBIDDEN`)
+        '409':
+          description: Naming an automatic snapshot would exceed the 100 manual/named version cap (`VERSION_LIMIT_REACHED`)
 
   /api/v1/pages/{id}/versions/{vId}/restore:
     post:

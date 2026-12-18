@@ -21,7 +21,7 @@
 - **History** in the editor top bar opens a snapshot dialog with creation time, author, block count, and labels (Named, Pre-restore, Auto).
 - Preview a snapshot read-only or diff it against the current page (block-level added/removed/changed rows plus inline `<del>/<ins>` text diff; large blocks fall back to a bounded token prefix/suffix diff).
 - Save the current page as a named version, rename an existing version, and restore with confirmation. Restore captures a pre-restore snapshot of the current page first.
-- Automatic snapshots are pruned boundedly: newest 10 kept, at most one per UTC day beyond that, newest 50 considered; manual/named/pre-restore snapshots are exempt.
+- Automatic snapshots are pruned boundedly: newest 10 kept, at most one per UTC day beyond that, newest 50 considered. Pre-restore snapshots are kept to the newest 10 per page. Manual/named versions are capped at 100 per page; creating/naming beyond that returns `VERSION_LIMIT_REACHED`, which the history dialog explains and prevents before submission.
 - Collaborators receive a toast when someone else restores and the editor refreshes safely; local unsaved drafts stay in the editor and any conflict is offered through the existing conflict UI.
 
 ### Yjs cursor presence
