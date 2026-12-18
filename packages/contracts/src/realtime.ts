@@ -73,3 +73,10 @@ export const ServerPermissionRevokedSchema = z.object({
 });
 
 export type ServerPermissionRevoked = z.infer<typeof ServerPermissionRevokedSchema>;
+
+export const YjsTicketResponseSchema = z.object({
+  ticket: z.string().min(16).max(256),
+  expiresAt: z.string().datetime()
+});
+
+export type YjsTicketResponse = z.infer<typeof YjsTicketResponseSchema>;
