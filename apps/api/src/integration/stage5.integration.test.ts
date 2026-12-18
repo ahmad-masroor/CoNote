@@ -426,6 +426,107 @@ describe('Real-MongoDB Stage 5 End-to-End Integration Suite', () => {
     expect(workspaceId).toBeTruthy();
   });
 
+  it('caps pre-restore snapshots at 10 and rejects manual/named versions beyond 100', async () => {
+    const { owner, workspaceId, pageId } = await setupWorkspaceFixture();
+    const workspaceObjectId = new Types.ObjectId(workspaceId);
+    const pageObjectId = new Types.ObjectId(pageId);
+    const ownerObjectId = new Types.ObjectId(owner.user.id);
+    const baseTime = Date.UTC(2026, 0, 1, 12, 0, 0);
+
+    const preRestoreDocs = Array.from({ length: 12 }, (_, index) => ({
+      _id: new Types.ObjectId(),
+      pageId: pageObjectId,
+      workspaceId: workspaceObjectId,
+      versionNumber: index + 1,
+      title: null,
+      blocksData: [],
+      isAutomatic: false,
+      isPreRestore: true,
+      createdBy: ownerObjectId,
+      createdAt: new Date(baseTime + index * 1000)
+    }));
+    await VersionSnapshotModel.collection.insertMany(preRestoreDocs);
+
+    const firstPrune = await prunePageSnapshots(pageId);
+    expect(firstPrune.deletedCount).toBe(2);
+    const remainingPreRestore = await VersionSnapshotModel.find({
+      pageId,
+      isPreRestore: true
+    })
+      .select('versionNumber')
+      .lean()
+      .exec();
+    expect(
+      remainingPreRestore.map((snapshot) => snapshot.versionNumber).sort((a, b) => a - b)
+    ).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect((await prunePageSnapshots(pageId)).deletedCount).toBe(0);
+
+    const manualDocs = Array.from({ length: 99 }, (_, index) => ({
+      _id: new Types.ObjectId(),
+      pageId: pageObjectId,
+      workspaceId: workspaceObjectId,
+      versionNumber: 100 + index,
+      title: null,
+      blocksData: [],
+      isAutomatic: false,
+      isPreRestore: false,
+      createdBy: ownerObjectId,
+      createdAt: new Date(baseTime + index * 1000)
+    }));
+    const autoDoc = {
+      _id: new Types.ObjectId(),
+      pageId: pageObjectId,
+      workspaceId: workspaceObjectId,
+      versionNumber: 200,
+      title: null,
+      blocksData: [],
+      isAutomatic: true,
+      isPreRestore: false,
+      createdBy: ownerObjectId,
+      createdAt: new Date(baseTime)
+    };
+    await VersionSnapshotModel.collection.insertMany([...manualDocs, autoDoc]);
+
+    // 99 manual versions exist; the 100th manual snapshot is allowed.
+    const createOk = await request(app)
+      .post(`/api/v1/pages/${pageId}/versions`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ title: 'Manual 100' });
+    expect(createOk.status).toBe(201);
+    expect(createOk.body.data.versionNumber).toBe(201);
+
+    const createBlocked = await request(app)
+      .post(`/api/v1/pages/${pageId}/versions`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ title: 'Manual 101' });
+    expect(createBlocked.status).toBe(409);
+    expect(createBlocked.body.error.code).toBe('VERSION_LIMIT_REACHED');
+
+    // Naming an unnamed automatic snapshot would also push the count to 101.
+    const renameBlocked = await request(app)
+      .patch(`/api/v1/versions/${String(autoDoc._id)}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ title: 'Named auto' });
+    expect(renameBlocked.status).toBe(409);
+    expect(renameBlocked.body.error.code).toBe('VERSION_LIMIT_REACHED');
+
+    // Free one manual slot: naming the automatic snapshot is now allowed.
+    await VersionSnapshotModel.collection.deleteOne({ _id: manualDocs[0]._id });
+    const renameOk = await request(app)
+      .patch(`/api/v1/versions/${String(autoDoc._id)}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ title: 'Named auto' });
+    expect(renameOk.status).toBe(200);
+    expect(renameOk.body.data.title).toBe('Named auto');
+
+    const createBlockedAgain = await request(app)
+      .post(`/api/v1/pages/${pageId}/versions`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ title: 'Manual 101' });
+    expect(createBlockedAgain.status).toBe(409);
+    expect(createBlockedAgain.body.error.code).toBe('VERSION_LIMIT_REACHED');
+  });
+
   it('manages public and private share links, expiration, and revocation', async () => {
     const { owner, member, workspaceId, pageId } = await setupWorkspaceFixture();
 

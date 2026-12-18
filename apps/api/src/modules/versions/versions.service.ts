@@ -25,6 +25,25 @@ import {
 export const AUTO_SNAPSHOT_INTERVAL_MS = 10 * 60 * 1000;
 export const MAX_SNAPSHOTS_PER_PAGE = 50;
 export const KEEP_NEWEST_AUTO_SNAPSHOTS = 10;
+export const MAX_PRE_RESTORE_SNAPSHOTS = 10;
+export const MAX_MANUAL_OR_NAMED_VERSIONS = 100;
+
+function versionLimitError(): AppError {
+  return new AppError(
+    `This page already has the maximum of ${MAX_MANUAL_OR_NAMED_VERSIONS} manual or named versions`,
+    409,
+    'VERSION_LIMIT_REACHED'
+  );
+}
+
+async function countManualOrNamedVersions(pageId: string, workspaceId: string): Promise<number> {
+  return VersionSnapshotModel.countDocuments({
+    pageId,
+    workspaceId,
+    isPreRestore: { $ne: true },
+    $or: [{ isAutomatic: false }, { title: { $ne: null } }]
+  }).exec();
+}
 
 export function chooseAutoSnapshotsToKeep(
   snapshots: ReadonlyArray<{ id: string; createdAt: Date | string }>
@@ -83,7 +102,23 @@ export async function prunePageSnapshots(pageId: string): Promise<{ deletedCount
     _id: { $nin: keepIds }
   }).exec();
 
-  return { deletedCount: result.deletedCount ?? 0 };
+  const preRestoreCandidates = await VersionSnapshotModel.find({
+    pageId,
+    isPreRestore: true
+  })
+    .sort({ versionNumber: -1 })
+    .limit(MAX_PRE_RESTORE_SNAPSHOTS)
+    .select('_id')
+    .lean<Array<{ _id: unknown }>>()
+    .exec();
+  const keepPreRestoreIds = preRestoreCandidates.map((snapshot) => String(snapshot._id));
+  const preRestoreResult = await VersionSnapshotModel.deleteMany({
+    pageId,
+    isPreRestore: true,
+    _id: { $nin: keepPreRestoreIds }
+  }).exec();
+
+  return { deletedCount: (result.deletedCount ?? 0) + (preRestoreResult.deletedCount ?? 0) };
 }
 
 function buildPaginationMeta(page: number, limit: number, total: number): PaginationMeta {
@@ -240,6 +275,11 @@ export async function createPageVersion(
     }
   );
 
+  const currentManualOrNamed = await countManualOrNamedVersions(pageId, String(workspace._id));
+  if (currentManualOrNamed >= MAX_MANUAL_OR_NAMED_VERSIONS) {
+    throw versionLimitError();
+  }
+
   return capturePageSnapshot({
     pageId,
     workspaceId: String(workspace._id),
@@ -288,6 +328,20 @@ export async function renamePageVersion(
       deletedPageBehavior: 'bad_request'
     }
   );
+
+  const countsTowardCap = !snapshot.isPreRestore;
+  const wasCounted =
+    countsTowardCap &&
+    (snapshot.isAutomatic === false || typeof snapshot.title === 'string');
+  if (countsTowardCap && !wasCounted) {
+    const currentManualOrNamed = await countManualOrNamedVersions(
+      String(snapshot.pageId),
+      String(workspace._id)
+    );
+    if (currentManualOrNamed >= MAX_MANUAL_OR_NAMED_VERSIONS) {
+      throw versionLimitError();
+    }
+  }
 
   const updated = await VersionSnapshotModel.findOneAndUpdate(
     { _id: versionId, pageId: snapshot.pageId, workspaceId: workspace._id },
