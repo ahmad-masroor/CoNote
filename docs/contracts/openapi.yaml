@@ -822,7 +822,7 @@ paths:
   /api/v1/workspaces/{id}/comments/unresolved-counts:
     get:
       summary: Count unresolved comment threads per page in a workspace
-      description: Counts root comments (`parentId: null`) that are not resolved, grouped by page.
+      description: 'Counts root comments (`parentId: null`) that are not resolved, grouped by page.'
       security:
         - bearerAuth: []
       parameters:
@@ -1018,7 +1018,7 @@ paths:
   /api/v1/share-links/{token}:
     get:
       summary: Retrieve shared page via token (strictly read-only)
-      description: Public share links (`isPublic: true`) allow anonymous READ-ONLY retrieval. Private links require Bearer auth and workspace membership. Comments, block edits, and Socket.IO writes always require authenticated workspace membership.
+      description: 'Public share links (`isPublic: true`) allow anonymous READ-ONLY retrieval. Private links require Bearer auth and workspace membership. Comments, block edits, and Socket.IO writes always require authenticated workspace membership.'
       parameters:
         - name: token
           in: path
@@ -1133,7 +1133,7 @@ paths:
   /api/v1/pages/{id}/versions/{vId}/restore:
     post:
       summary: Restore page blocks to target version snapshot
-      description: Before overwriting the page, captures a pre-restore snapshot (`isPreRestore: true`, exempt from pruning). Broadcasts `server:block_applied` per block and `server:version_restored` with `actorId`.
+      description: 'Before overwriting the page, captures a pre-restore snapshot (`isPreRestore: true`, exempt from pruning). Broadcasts `server:block_applied` per block and `server:version_restored` with `actorId`.'
       security:
         - bearerAuth: []
       parameters:
