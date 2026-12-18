@@ -6,6 +6,8 @@ import Editor from './Editor';
 import Members from './Members';
 import { EmptyState, ErrorBoundary, Skeleton, ToastProvider, useToast } from './appShell';
 import { NotificationsBell, NotificationsPage, useNotifications } from './Notifications';
+import PublicSharePage from './PublicSharePage';
+import TrashPage from './TrashPage';
 import { matchRoute, type RouteMatch } from './route';
 import { Dialog, Icon } from './workspaceUI';
 
@@ -104,19 +106,6 @@ function LoadingPages({ treeView }: { treeView: { error?: string } | null }) {
   );
 }
 
-function PublicSharePreview() {
-  return (
-    <main className="land">
-      <section>
-        <p className="brand"><span className="logo" aria-hidden="true">c.</span> CoNote</p>
-        <p className="eyebrow">Shared page</p>
-        <h1 className="display">A page shared <i>with you.</i></h1>
-        <p className="lede">This public read-only view is routed and arrives in an upcoming build phase.</p>
-      </section>
-    </main>
-  );
-}
-
 function SignedOutView({ onAuth }: { onAuth: (user: UserSummary) => void }) {
   const [path, setPath] = useState(() => location.hash.slice(1) || '/');
   useEffect(() => {
@@ -124,7 +113,12 @@ function SignedOutView({ onAuth }: { onAuth: (user: UserSummary) => void }) {
     addEventListener('hashchange', sync);
     return () => removeEventListener('hashchange', sync);
   }, []);
-  return matchRoute(path).name === 'publicShare' ? <PublicSharePreview /> : <Auth onAuth={onAuth} />;
+  const route = matchRoute(path);
+  return route.name === 'publicShare' ? (
+    <PublicSharePage token={route.params.token} user={null} />
+  ) : (
+    <Auth onAuth={onAuth} />
+  );
 }
 
 function PageNode({ n, depth, active, closed, toggle, add, follow, commentCounts }: {
@@ -484,7 +478,7 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
   };
   const openSearch = () => setOverlay('search');
   const menuLabel = narrow ? 'Menu' : collapsed ? 'Show sidebar' : 'Hide sidebar';
-  if (route.name === 'publicShare') return <PublicSharePreview />;
+  if (route.name === 'publicShare') return <PublicSharePage token={route.params.token} user={user} />;
   const sidebar = <>
     <div className="side-header">
       <div className="side-brand">
@@ -507,6 +501,7 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
         <a aria-current={route.name === 'overview' ? 'page' : undefined} href="#/" onClick={follow}><Icon name="overview" /> Overview</a>
         {ws && <a aria-current={route.name === 'members' ? 'page' : undefined} href="#/members" onClick={follow}><Icon name="people" /> Members</a>}
         {canEdit && <a aria-current={route.name === 'import' ? 'page' : undefined} href="#/import" onClick={follow}><Icon name="import" /> Chat import</a>}
+        {ws && <a aria-current={route.name === 'trash' ? 'page' : undefined} href="#/trash" onClick={follow}><Icon name="trash" /> Trash</a>}
       </nav>
     </div>
     <nav className="page-nav" aria-labelledby="page-nav-heading">
@@ -548,8 +543,9 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
               : !canEdit ? <p className="dash empty">This workspace is read-only.</p>
               : <Import tree={tree} />)
             : route.name === 'notifications' ? <NotificationsPage controller={notifications} onOpen={openNotification} />
+            : route.name === 'trash' ? <TrashPage workspace={ws} socket={socket} />
             : route.name === 'database' || route.name === 'databaseView' ? <PendingView route={route} />
-            : route.name === 'trash' || route.name === 'settings' ? <PendingView route={route} />
+            : route.name === 'settings' ? <PendingView route={route} />
             : route.name === 'notFound' ? <NotFound path={route.path} />
             : !currentTree?.pages ? <LoadingPages treeView={currentTree} />
             : <Dashboard tree={tree} newPage={canEdit ? newPage : undefined} />}

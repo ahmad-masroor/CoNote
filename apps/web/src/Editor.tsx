@@ -4,6 +4,7 @@ import type { Socket } from 'socket.io-client';
 import { api, YJS_WS_URL } from './api';
 import { useToast } from './appShell';
 import CommentsPanel, { readCommentDeepLink } from './CommentsPanel';
+import PageMenu from './PageMenu';
 import VersionHistoryDialog from './VersionHistory';
 import { blockSaveStatus, blockWithDraft, createBlockDrafts, type BlockDraft } from './blockDrafts';
 import { expectedEditorLength, readEditorText } from './editorText';
@@ -429,6 +430,7 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket, commentCount, onCom
       <span className="saved" aria-live="polite">{composingBlock && !hasDrafts ? 'Unsaved block changes' : blockSaveStatus(drafts)}</span>
       <span className="presence"><span className={live === 'Live' ? 'live' : 'off'}>{live}</span>
         {people.map(p => <span key={p.userId} className="av" style={{ borderColor: p.color }} role="img" aria-label={p.name + (p.userId === user.id ? ' (you)' : '')} title={p.name}>{p.name[0]}</span>)}</span>
+      <PageMenu pageId={pageId} pageTitle={page.title} workspace={ws} user={user} socket={socket} go={go} canWrite={!ro} />
       <button type="button" className="btn ghost" onClick={() => setHistoryOpen(true)}>History</button>
       <button type="button" className="btn ghost comment-toggle" aria-expanded={commentsOpen} aria-controls="comments-panel"
         onClick={() => setCommentsOpen(open => !open)}>

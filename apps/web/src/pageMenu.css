@@ -1,0 +1,21 @@
+.page-menu-wrap { position: relative; flex: none; }
+.page-menu-toggle { display: inline-flex; align-items: center; gap: .25rem; }
+.page-menu-dropdown { position: absolute; z-index: 8; inset-block-start: calc(100% + .35rem); inset-inline-end: 0; inline-size: min(15rem, calc(100vw - 1.5rem)); display: grid; gap: .1rem; padding: .3rem; background: var(--sheet); border: 1px solid var(--control); border-radius: .4rem; box-shadow: 0 .65rem 1.6rem #25211e2c; }
+.page-menu-dropdown button { text-align: start; padding: .5rem .55rem; border: 0; border-radius: .25rem; background: transparent; font-size: .875rem; }
+.page-menu-dropdown button:hover:not(:disabled), .page-menu-dropdown button:focus-visible { background: var(--paper2); color: var(--accent-ink); }
+
+.duplicate-dialog { position: fixed; inset: clamp(1rem, 10dvh, 5rem) 0 auto; margin: 0 auto; inline-size: min(30rem, calc(100vi - 1.5rem)); max-inline-size: none; padding: 0; background: var(--paper); color: var(--ink); border: 1px solid var(--control); border-radius: .6rem; overflow: hidden; }
+.duplicate-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; padding: 1rem 1.15rem .7rem; background: var(--sheet); border-block-end: 1px solid var(--line); }
+.duplicate-head .eyebrow { margin-block-end: .2rem; }
+.duplicate-head h2 { margin: 0; font: 500 1.45rem/1.2 var(--serif); overflow-wrap: anywhere; }
+.duplicate-form { display: grid; gap: .75rem; padding: 1rem 1.15rem 1.2rem; }
+.duplicate-check { display: flex; align-items: center; gap: .5rem; font-size: .9rem; font-weight: 600; }
+.duplicate-check input { accent-color: var(--accent); inline-size: 1.05rem; block-size: 1.05rem; }
+.duplicate-hint { margin: 0; color: var(--mute); font-size: .8125rem; }
+.duplicate-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
+
+@media (max-width: 53.75em) {
+  .page-menu-dropdown { position: fixed; inset: auto .5rem .5rem .5rem; inline-size: auto; }
+  .page-menu-dropdown button { min-block-size: 2.75rem; }
+  .duplicate-dialog .btn { min-block-size: 2.75rem; }
+}

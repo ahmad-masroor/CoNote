@@ -21,6 +21,38 @@ async function call(path: string, opts: RequestInit = {}, retry = true): Promise
   if (!res.ok) throw Object.assign(new Error(json?.error?.message || 'Something went wrong'), { code: json?.error?.code, details: json?.error?.details, status: res.status });
   return json;
 }
+async function rawFetch(path: string, opts: RequestInit = {}, retry = true): Promise<Response> {
+  const res = await fetch(`${ORIGIN}/api/v1${path}`, {
+    ...opts,
+    credentials: 'include',
+    headers: {
+      ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(opts.headers as Record<string, string> | undefined),
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    }
+  });
+  if (res.status === 401 && retry && !path.startsWith('/auth/')) {
+    if (await refresh()) return rawFetch(path, opts, false);
+    lost();
+  }
+  if (!res.ok) {
+    const json = await res.json().catch(() => null);
+    throw Object.assign(new Error(json?.error?.message || 'Something went wrong'), {
+      code: json?.error?.code,
+      details: json?.error?.details,
+      status: res.status
+    });
+  }
+  return res;
+}
+
+export async function downloadFile(path: string): Promise<{ blob: Blob; fileName: string | null }> {
+  const res = await rawFetch(path);
+  const disposition = res.headers.get('Content-Disposition') ?? '';
+  const match = /filename="?([^";]+)"?/i.exec(disposition);
+  return { blob: await res.blob(), fileName: match?.[1]?.trim() || null };
+}
+
 export function refresh() {
   refreshing ||= call('/auth/refresh', { method: 'POST' }, false)
     .then(j => { setSession(j.data.accessToken); return j.data; })

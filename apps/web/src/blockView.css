@@ -1,0 +1,10 @@
+.bv-block { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.bv-h1 { font: 600 1.9rem/1.2 var(--serif); margin-block-start: .6rem; }
+.bv-h2 { font: 600 1.5rem/1.2 var(--serif); margin-block-start: .5rem; }
+.bv-h3 { font: 600 1.2rem/1.2 var(--serif); margin-block-start: .4rem; }
+.bv-list { padding-inline-start: .25rem; }
+.bv-code { padding: .65rem .8rem; background: var(--rail); color: var(--rail-text); border-radius: .35rem; white-space: pre-wrap; }
+.bv-code code { font: .875rem/1.6 var(--mono); }
+.bv-quote { padding-inline-start: .75rem; border-inline-start: 3px solid var(--accent); font: italic 500 1.1rem/1.55 var(--serif); }
+.bv-callout { padding: .65rem .8rem; border-inline-start: 3px solid var(--teal); background: #e8eee3; border-radius: .2rem; }
+.bv-divider { border: 0; border-block-start: 2px solid var(--line); margin-block: 1.1rem; }

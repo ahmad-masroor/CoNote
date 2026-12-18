@@ -267,3 +267,15 @@ dialog[open]::backdrop { opacity: 1; }
 }
 .yjs-cursor { position: fixed; pointer-events: none; z-index: 30; border-left: 2px solid; height: 18px; transform: translate(-1px, -2px); transition: left .06s linear, top .06s linear; }
 .yjs-cursor-label { position: absolute; left: 0; top: -18px; font-size: 10px; font-weight: 700; color: #fff; padding: 1px 5px; white-space: nowrap; border-radius: 2px; }
+
+@media print {
+  .side, .side-frame, .workspace-bar, .topbar, .comments-panel, .toast-stack, .note-tools, .note-add, .comment-pin, .comment-hover-button, .save-issue, .page-menu-wrap, dialog { display: none !important; }
+  html, body, #root { block-size: auto !important; background: white !important; color: black !important; }
+  .shell, .workspace-pane, .main, .editor-with-panel, .editor-with-panel.comments-open { display: block !important; block-size: auto !important; grid-template-columns: none !important; overflow: visible !important; }
+  .main { overflow: visible !important; }
+  .doc { max-inline-size: none; margin: 0; padding: 0; }
+  .doc .title { border-block-end: 0; font-size: 26pt; margin-block-end: 1rem; }
+  .note-surface .ProseMirror { padding: 0; }
+  .note-block, .bv-block, .blk, .row { break-inside: avoid; }
+  a { color: inherit; text-decoration: underline; }
+}

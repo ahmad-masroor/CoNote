@@ -1,0 +1,273 @@
+import { useEffect, useRef, useState } from 'react';
+import type {
+  DuplicatePageResponse,
+  ExportPageJsonData,
+  UserSummary,
+  Workspace
+} from '@conote/contracts';
+import type { Socket } from 'socket.io-client';
+import { api, downloadFile } from './api';
+import { useToast } from './appShell';
+import ShareDialog from './ShareDialog';
+import { Dialog, Icon } from './workspaceUI';
+import './pageMenu.css';
+
+function safeFileName(title: string): string {
+  const cleaned = title
+    .trim()
+    .replace(/[\\/:*?"<>|]+/g, '-')
+    .replace(/\s+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return cleaned.slice(0, 80) || 'page';
+}
+
+function saveBlob(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+export interface PageMenuProps {
+  pageId: string;
+  pageTitle: string;
+  workspace: Workspace;
+  user: UserSummary;
+  socket: Socket;
+  go: (path: string) => void;
+  canWrite: boolean;
+}
+
+export default function PageMenu({
+  pageId,
+  pageTitle,
+  workspace,
+  user,
+  socket,
+  go,
+  canWrite
+}: PageMenuProps) {
+  const notify = useToast();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [duplicateOpen, setDuplicateOpen] = useState(false);
+  const [includeChildren, setIncludeChildren] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
+  const [duplicateError, setDuplicateError] = useState('');
+  const [exporting, setExporting] = useState<'markdown' | 'json' | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+        buttonRef.current?.focus();
+      }
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (!wrapRef.current?.contains(event.target as Node)) setMenuOpen(false);
+    };
+    addEventListener('keydown', onKeyDown);
+    addEventListener('pointerdown', onPointerDown);
+    return () => {
+      removeEventListener('keydown', onKeyDown);
+      removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [menuOpen]);
+
+  async function exportMarkdown() {
+    setMenuOpen(false);
+    if (exporting) return;
+    setExporting('markdown');
+    try {
+      const { blob, fileName } = await downloadFile(`/pages/${pageId}/export?format=markdown`);
+      saveBlob(blob, fileName || `${safeFileName(pageTitle)}.md`);
+      notify('Markdown export downloaded.');
+    } catch (error) {
+      notify((error as Error).message || 'Could not export Markdown.', { tone: 'error' });
+    } finally {
+      setExporting(null);
+    }
+  }
+
+  async function exportJson() {
+    setMenuOpen(false);
+    if (exporting) return;
+    setExporting('json');
+    try {
+      const data = await api.get<ExportPageJsonData>(`/pages/${pageId}/export?format=json`);
+      saveBlob(
+        new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+        `${safeFileName(pageTitle)}.json`
+      );
+      notify('JSON export downloaded.');
+    } catch (error) {
+      notify((error as Error).message || 'Could not export JSON.', { tone: 'error' });
+    } finally {
+      setExporting(null);
+    }
+  }
+
+  async function duplicatePage() {
+    if (!canWrite || duplicating) return;
+    setDuplicateError('');
+    setDuplicating(true);
+    try {
+      const result = await api.post<DuplicatePageResponse>(`/pages/${pageId}/duplicate`, {
+        includeChildren
+      });
+      notify(
+        `Duplicated ${result.pagesCreated} ${result.pagesCreated === 1 ? 'page' : 'pages'} with ${result.blocksCreated} ${result.blocksCreated === 1 ? 'block' : 'blocks'}.`
+      );
+      setDuplicateOpen(false);
+      setIncludeChildren(false);
+      go(`/p/${result.page.id}`);
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      const message =
+        code === 'MAX_PAGE_DEPTH_EXCEEDED'
+          ? 'This copy would exceed the 8-level page nesting limit. Try duplicating into a shallower location or without sub-pages.'
+          : code === 'DUPLICATE_LIMIT_EXCEEDED'
+            ? (error as Error).message || 'This page is too large to duplicate in one step.'
+            : (error as Error).message || 'Could not duplicate the page.';
+      setDuplicateError(message);
+    } finally {
+      setDuplicating(false);
+    }
+  }
+
+  return (
+    <div className="page-menu-wrap" ref={wrapRef}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="btn ghost page-menu-toggle"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        aria-controls="page-menu"
+        onClick={() => setMenuOpen((open) => !open)}
+      >
+        Page menu
+        <span aria-hidden="true"> ▾</span>
+      </button>
+      {menuOpen && (
+        <div className="page-menu-dropdown" id="page-menu" role="menu" aria-label="Page actions">
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setMenuOpen(false);
+              setShareOpen(true);
+            }}
+          >
+            Share…
+          </button>
+          <button type="button" role="menuitem" disabled={exporting !== null} onClick={() => void exportMarkdown()}>
+            {exporting === 'markdown' ? 'Exporting Markdown…' : 'Export as Markdown'}
+          </button>
+          <button type="button" role="menuitem" disabled={exporting !== null} onClick={() => void exportJson()}>
+            {exporting === 'json' ? 'Exporting JSON…' : 'Export as JSON'}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setMenuOpen(false);
+              window.print();
+            }}
+          >
+            Print / Save as PDF
+          </button>
+          {canWrite && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenuOpen(false);
+                setDuplicateError('');
+                setDuplicateOpen(true);
+              }}
+            >
+              Duplicate page…
+            </button>
+          )}
+        </div>
+      )}
+
+      <ShareDialog
+        pageId={pageId}
+        pageTitle={pageTitle}
+        workspace={workspace}
+        user={user}
+        socket={socket}
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+      />
+
+      <Dialog
+        className="duplicate-dialog"
+        open={duplicateOpen}
+        onDismiss={() => {
+          if (!duplicating) setDuplicateOpen(false);
+        }}
+        aria-labelledby="duplicate-heading"
+      >
+        <div className="duplicate-head">
+          <div>
+            <p className="eyebrow">Copy page</p>
+            <h2 id="duplicate-heading">Duplicate “{pageTitle}”</h2>
+          </div>
+          <button
+            type="button"
+            className="icon-button"
+            data-dialog-focus
+            aria-label="Close duplicate dialog"
+            disabled={duplicating}
+            onClick={() => setDuplicateOpen(false)}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+        <form
+          className="duplicate-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void duplicatePage();
+          }}
+        >
+          <label className="duplicate-check">
+            <input
+              type="checkbox"
+              checked={includeChildren}
+              disabled={duplicating}
+              onChange={(event) => setIncludeChildren(event.target.checked)}
+            />
+            Include sub-pages
+          </label>
+          <p className="duplicate-hint">
+            Copies go beside the original. Limits: up to 100 pages and 2,000 blocks; the copied subtree must stay within 8 nesting levels.
+          </p>
+          {duplicateError && (
+            <p className="err" role="alert">
+              {duplicateError}
+            </p>
+          )}
+          <div className="duplicate-actions">
+            <button type="button" className="btn ghost" disabled={duplicating} onClick={() => setDuplicateOpen(false)}>
+              Cancel
+            </button>
+            <button type="submit" className="btn dark" disabled={duplicating}>
+              {duplicating ? 'Duplicating…' : 'Duplicate page'}
+            </button>
+          </div>
+        </form>
+      </Dialog>
+    </div>
+  );
+}

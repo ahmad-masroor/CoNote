@@ -1,0 +1,23 @@
+.trash-page { display: grid; gap: .75rem; }
+.trash-controls { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .6rem; padding-block: .65rem; border-block: 1px solid var(--line); }
+.trash-search { display: grid; gap: .25rem; font-size: .8125rem; font-weight: 600; flex: 1 1 14rem; min-inline-size: 0; }
+.trash-search input { min-block-size: 2.45rem; padding: .45rem .6rem; border: 1px solid var(--control); border-radius: .3rem; background: white; font-weight: 400; }
+.trash-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.btn.danger-solid { background: #9c2f23; color: white; border-color: #9c2f23; }
+.btn.danger-solid:hover:not(:disabled) { background: #7c2017; }
+.trash-note { margin: 0; color: var(--mute); font-size: .8125rem; }
+.trash-error { display: grid; gap: .35rem; justify-items: start; padding: .65rem; background: var(--sheet); border-inline-start: 3px solid #9c2f23; font-size: .8125rem; }
+.trash-error p { margin: 0; color: #9c2f23; }
+.trash-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.trash-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem .9rem; padding: .75rem .85rem; background: var(--sheet); border: 1px solid var(--line); border-inline-start: 3px solid var(--control); border-radius: .4rem; }
+.trash-item-main { display: grid; gap: .2rem; min-inline-size: 0; flex: 1 1 15rem; }
+.trash-item-main b { font-size: .9375rem; overflow-wrap: anywhere; }
+.trash-item-meta { color: var(--mute); font-size: .78rem; overflow-wrap: anywhere; }
+.trash-item-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.trash-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .6rem; padding-block-start: .4rem; color: var(--mute); font-size: .8125rem; }
+
+@media (max-width: 53.75em) {
+  .trash-search input, .trash-page .btn { min-block-size: 2.75rem; }
+  .trash-actions { inline-size: 100%; }
+  .trash-actions .btn { flex: 1; }
+}
