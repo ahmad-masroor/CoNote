@@ -1443,6 +1443,296 @@ paths:
         '200':
           description: All notifications marked as read
 
+  /api/v1/workspaces/{id}/databases:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    get:
+      summary: List active or trashed databases
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: List active or trashed databases
+        "403":
+          description: Insufficient permissions
+      parameters:
+        - in: query
+          name: trash
+          schema:
+            type: string
+    post:
+      summary: Create a database
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Create a database
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: "#/components/schemas/Database"
+        "403":
+          description: Insufficient permissions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDatabaseRequest"
+  /api/v1/databases/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Read rows and saved views
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Read rows and saved views
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: "#/components/schemas/DatabaseResult"
+        "403":
+          description: Insufficient permissions
+      parameters:
+        - in: query
+          name: viewId
+          schema:
+            type: string
+        - in: query
+          name: cursor
+          schema:
+            type: string
+        - in: query
+          name: page
+          schema:
+            type: integer
+        - in: query
+          name: limit
+          schema:
+            type: integer
+    patch:
+      summary: Update database properties
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Update database properties
+        "403":
+          description: Insufficient permissions
+    delete:
+      summary: Move database to trash
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Move database to trash
+        "403":
+          description: Insufficient permissions
+  /api/v1/databases/{id}/restore:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Restore a database
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Restore a database
+        "403":
+          description: Insufficient permissions
+  /api/v1/databases/{id}/permanent:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    delete:
+      summary: Permanently delete a trashed database
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Permanently delete a trashed database
+        "403":
+          description: Insufficient permissions
+  /api/v1/databases/{id}/rows:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Add a page-backed row
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Add a page-backed row
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: "#/components/schemas/DatabaseRow"
+        "403":
+          description: Insufficient permissions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDatabaseRowRequest"
+  /api/v1/databases/{id}/rows/{rowId}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: rowId
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Read row and database
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Read row and database
+        "403":
+          description: Insufficient permissions
+    patch:
+      summary: Update row with version check
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Update row with version check
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: "#/components/schemas/DatabaseRow"
+        "403":
+          description: Insufficient permissions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateDatabaseRowRequest"
+    delete:
+      summary: Remove a row
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Remove a row
+        "403":
+          description: Insufficient permissions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RowDelete"
+  /api/v1/databases/{id}/views:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Save a database view
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Save a database view
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: "#/components/schemas/DatabaseView"
+        "403":
+          description: Insufficient permissions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDatabaseViewRequest"
+  /api/v1/databases/{id}/views/{viewId}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: viewId
+        required: true
+        schema:
+          type: string
+    patch:
+      summary: Update view settings
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Update view settings
+        "403":
+          description: Insufficient permissions
+    delete:
+      summary: Remove a view
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Remove a view
+        "403":
+          description: Insufficient permissions
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1455,6 +1745,708 @@ components:
       name: conote_refresh_token
 
   schemas:
+    Database:
+      type: object
+      properties:
+        id:
+          type: string
+        columns:
+          minItems: 1
+          maxItems: 64
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+              name:
+                type: string
+                minLength: 1
+                maxLength: 100
+              type:
+                type: string
+                enum:
+                  - title
+                  - text
+                  - number
+                  - select
+                  - multi-select
+                  - status
+                  - date
+                  - checkbox
+                  - person
+                  - url
+                  - email
+                  - phone
+                  - created
+                  - edited
+              options:
+                maxItems: 100
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                      minLength: 1
+                      maxLength: 100
+                    color:
+                      type: string
+                      pattern: ^#[0-9a-f]{6}$
+                  required:
+                    - name
+                    - color
+            required:
+              - id
+              - name
+              - type
+            additionalProperties: false
+        workspaceId:
+          type: string
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        slug:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 1000
+        icon:
+          nullable: true
+          type: string
+          maxLength: 32
+        coverUrl:
+          nullable: true
+          type: string
+          maxLength: 2048
+          format: uri
+        orderIndex:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        isDeleted:
+          type: boolean
+        deletedAt:
+          nullable: true
+          type: string
+          format: date-time
+          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+        createdBy:
+          type: string
+        updatedBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+        updatedAt:
+          type: string
+          format: date-time
+          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+      required:
+        - id
+        - workspaceId
+        - name
+        - slug
+        - icon
+        - coverUrl
+        - orderIndex
+        - isDeleted
+        - deletedAt
+        - createdBy
+        - updatedBy
+        - createdAt
+        - updatedAt
+    DatabaseResult:
+      type: object
+      properties:
+        database:
+          type: object
+          properties:
+            id:
+              type: string
+            columns:
+              minItems: 1
+              maxItems: 64
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+                  name:
+                    type: string
+                    minLength: 1
+                    maxLength: 100
+                  type:
+                    type: string
+                    enum:
+                      - title
+                      - text
+                      - number
+                      - select
+                      - multi-select
+                      - status
+                      - date
+                      - checkbox
+                      - person
+                      - url
+                      - email
+                      - phone
+                      - created
+                      - edited
+                  options:
+                    maxItems: 100
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                          minLength: 1
+                          maxLength: 100
+                        color:
+                          type: string
+                          pattern: ^#[0-9a-f]{6}$
+                      required:
+                        - name
+                        - color
+                required:
+                  - id
+                  - name
+                  - type
+                additionalProperties: false
+            workspaceId:
+              type: string
+            name:
+              type: string
+              minLength: 1
+              maxLength: 200
+            slug:
+              type: string
+              minLength: 1
+              maxLength: 100
+            description:
+              type: string
+              maxLength: 1000
+            icon:
+              nullable: true
+              type: string
+              maxLength: 32
+            coverUrl:
+              nullable: true
+              type: string
+              maxLength: 2048
+              format: uri
+            orderIndex:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            isDeleted:
+              type: boolean
+            deletedAt:
+              nullable: true
+              type: string
+              format: date-time
+              pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+            createdBy:
+              type: string
+            updatedBy:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+              pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+            updatedAt:
+              type: string
+              format: date-time
+              pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+          required:
+            - id
+            - workspaceId
+            - name
+            - slug
+            - icon
+            - coverUrl
+            - orderIndex
+            - isDeleted
+            - deletedAt
+            - createdBy
+            - updatedBy
+            - createdAt
+            - updatedAt
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              databaseId:
+                type: string
+              pageId:
+                nullable: true
+                type: string
+              properties:
+                default: {}
+                type: object
+                additionalProperties: {}
+              orderKey:
+                type: string
+                minLength: 1
+                maxLength: 256
+              version:
+                type: integer
+                minimum: 0
+                maximum: 9007199254740991
+              isDeleted:
+                type: boolean
+              deletedAt:
+                nullable: true
+                type: string
+                format: date-time
+                pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+              createdBy:
+                type: string
+              updatedBy:
+                type: string
+              createdAt:
+                type: string
+                format: date-time
+                pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+              updatedAt:
+                type: string
+                format: date-time
+                pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+            required:
+              - id
+              - databaseId
+              - pageId
+              - orderKey
+              - version
+              - isDeleted
+              - deletedAt
+              - createdBy
+              - updatedBy
+              - createdAt
+              - updatedAt
+        views:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              databaseId:
+                type: string
+              name:
+                type: string
+                minLength: 1
+                maxLength: 200
+              type:
+                type: string
+                enum:
+                  - table
+                  - kanban
+                  - calendar
+                  - gallery
+                  - list
+                  - chart
+              config:
+                default: {}
+                type: object
+                additionalProperties: {}
+              orderIndex:
+                type: integer
+                minimum: 0
+                maximum: 9007199254740991
+              createdBy:
+                type: string
+              updatedBy:
+                type: string
+              createdAt:
+                type: string
+                format: date-time
+                pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+              updatedAt:
+                type: string
+                format: date-time
+                pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+            required:
+              - id
+              - databaseId
+              - name
+              - type
+              - orderIndex
+              - createdBy
+              - updatedBy
+              - createdAt
+              - updatedAt
+        nextCursor:
+          nullable: true
+          type: string
+        total:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+      required:
+        - database
+        - rows
+        - views
+        - nextCursor
+        - total
+    DatabaseRow:
+      type: object
+      properties:
+        id:
+          type: string
+        databaseId:
+          type: string
+        pageId:
+          nullable: true
+          type: string
+        properties:
+          default: {}
+          type: object
+          additionalProperties: {}
+        orderKey:
+          type: string
+          minLength: 1
+          maxLength: 256
+        version:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        isDeleted:
+          type: boolean
+        deletedAt:
+          nullable: true
+          type: string
+          format: date-time
+          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+        createdBy:
+          type: string
+        updatedBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+        updatedAt:
+          type: string
+          format: date-time
+          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+      required:
+        - id
+        - databaseId
+        - pageId
+        - orderKey
+        - version
+        - isDeleted
+        - deletedAt
+        - createdBy
+        - updatedBy
+        - createdAt
+        - updatedAt
+    DatabaseView:
+      type: object
+      properties:
+        id:
+          type: string
+        databaseId:
+          type: string
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        type:
+          type: string
+          enum:
+            - table
+            - kanban
+            - calendar
+            - gallery
+            - list
+            - chart
+        config:
+          default: {}
+          type: object
+          additionalProperties: {}
+        orderIndex:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        createdBy:
+          type: string
+        updatedBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+        updatedAt:
+          type: string
+          format: date-time
+          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+      required:
+        - id
+        - databaseId
+        - name
+        - type
+        - orderIndex
+        - createdBy
+        - updatedBy
+        - createdAt
+        - updatedAt
+    CreateDatabaseRequest:
+      type: object
+      properties:
+        columns:
+          minItems: 1
+          maxItems: 64
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+              name:
+                type: string
+                minLength: 1
+                maxLength: 100
+              type:
+                type: string
+                enum:
+                  - title
+                  - text
+                  - number
+                  - select
+                  - multi-select
+                  - status
+                  - date
+                  - checkbox
+                  - person
+                  - url
+                  - email
+                  - phone
+                  - created
+                  - edited
+              options:
+                maxItems: 100
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                      minLength: 1
+                      maxLength: 100
+                    color:
+                      type: string
+                      pattern: ^#[0-9a-f]{6}$
+                  required:
+                    - name
+                    - color
+            required:
+              - id
+              - name
+              - type
+            additionalProperties: false
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 1000
+        icon:
+          nullable: true
+          type: string
+          minLength: 1
+          maxLength: 32
+        coverUrl:
+          nullable: true
+          type: string
+          maxLength: 2048
+          format: uri
+      required:
+        - name
+      additionalProperties: false
+    CreateDatabaseRowRequest:
+      type: object
+      properties:
+        properties:
+          default: {}
+          type: object
+          additionalProperties: {}
+        duplicateId:
+          type: string
+          pattern: ^[a-f0-9]{24}$
+        pageId:
+          nullable: true
+          type: string
+          pattern: ^[a-f0-9]{24}$
+      additionalProperties: false
+    UpdateDatabaseRowRequest:
+      type: object
+      properties:
+        properties:
+          type: object
+          additionalProperties: {}
+        expectedVersion:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        beforeId:
+          nullable: true
+          type: string
+          pattern: ^[a-f0-9]{24}$
+        orderKey:
+          type: string
+          minLength: 1
+          maxLength: 256
+      required:
+        - expectedVersion
+      additionalProperties: false
+    RowDelete:
+      type: object
+      properties:
+        expectedVersion:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+      required:
+        - expectedVersion
+    CreateDatabaseViewRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        type:
+          type: string
+          enum:
+            - table
+            - kanban
+            - calendar
+            - gallery
+            - list
+            - chart
+        config:
+          default: {}
+          type: object
+          properties:
+            search:
+              type: string
+              maxLength: 200
+            mode:
+              type: string
+              enum:
+                - and
+                - or
+            groups:
+              maxItems: 8
+              type: array
+              items:
+                type: object
+                properties:
+                  mode:
+                    type: string
+                    enum:
+                      - and
+                      - or
+                  rules:
+                    maxItems: 12
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                          pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+                        op:
+                          type: string
+                          enum:
+                            - is
+                            - isNot
+                            - contains
+                            - before
+                            - after
+                            - empty
+                            - filled
+                        value:
+                          anyOf:
+                            - type: string
+                              maxLength: 500
+                            - type: boolean
+                            - type: number
+                      required:
+                        - field
+                        - op
+                      additionalProperties: false
+                required:
+                  - mode
+                  - rules
+            sort:
+              type: string
+              pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+            descending:
+              type: boolean
+            group:
+              type: string
+              pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+            date:
+              type: string
+              pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+            week:
+              type: boolean
+            chart:
+              type: string
+              enum:
+                - bar
+                - line
+                - pie
+            hidden:
+              maxItems: 64
+              type: array
+              items:
+                type: string
+                pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+            collapsed:
+              maxItems: 100
+              type: array
+              items:
+                type: string
+                maxLength: 200
+            widths:
+              type: object
+              additionalProperties:
+                type: integer
+                minimum: 90
+                maximum: 600
+            calculations:
+              type: object
+              additionalProperties:
+                type: string
+                enum:
+                  - count
+                  - sum
+                  - average
+            cover:
+              type: string
+              pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+          additionalProperties: false
+      required:
+        - name
+        - type
+      additionalProperties: false
     AuthResponse:
       type: object
       properties:
