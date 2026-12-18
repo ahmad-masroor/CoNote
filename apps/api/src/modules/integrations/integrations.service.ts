@@ -168,7 +168,7 @@ export async function importChatIntoWorkspace(
 
   // Exact replay: same payload already imported. Return cached result without changes.
   if (existingRecord && existingRecord.payloadHash === payloadHash) {
-    const page = await PageModel.findById(existingRecord._id)
+    const page = await PageModel.findById(existingRecord.pageId)
       .lean<PageLean>()
       .exec();
     if (!page) {
@@ -216,7 +216,7 @@ export async function importChatIntoWorkspace(
     const newMessages = input.messages.filter((m: ChatMessage) => !previouslyProcessed.has(m.id));
     if (newMessages.length === 0) {
       // Nothing new to add; treat as a no-op replay with the existing hash.
-      const page = await PageModel.findById(existingRecord._id)
+      const page = await PageModel.findById(existingRecord.pageId)
         .lean<PageLean>()
         .exec();
       if (!page) {
