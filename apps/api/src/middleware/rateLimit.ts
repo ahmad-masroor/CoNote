@@ -72,6 +72,20 @@ export function createInviteRateLimiter(options?: RateLimiterOptions): RateLimit
   );
 }
 
+export function createShareLinkRateLimiter(options?: RateLimiterOptions): RateLimitRequestHandler {
+  return createRateLimiter(
+    {
+      windowMs: config.SHARE_LINK_RATE_LIMIT_WINDOW_MS,
+      max: config.SHARE_LINK_RATE_LIMIT_MAX_REQUESTS,
+      message: 'Too many share link requests, please try again later'
+    },
+    {
+      ...options,
+      keyGenerator: (req: Request) => ipKeyGenerator(req.ip ?? '127.0.0.1')
+    }
+  );
+}
+
 export function createApiRateLimiter(options?: RateLimiterOptions): RateLimitRequestHandler {
   return createRateLimiter(
     {

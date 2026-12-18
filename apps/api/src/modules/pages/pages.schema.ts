@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { CreatePageRequestSchema, PaginationQuerySchema } from '@conote/contracts';
 
+export {
+  DuplicatePageRequestSchema,
+  type DuplicatePageRequest
+} from '@conote/contracts';
+
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
 
 const NullableObjectIdSchema = z

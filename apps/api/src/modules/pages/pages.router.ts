@@ -7,6 +7,7 @@ import { requireWorkspaceMember, requireWorkspaceRole } from '../permissions/per
 import {
   createPageHandler,
   deletePageHandler,
+  duplicatePageHandler,
   getPageHandler,
   getWorkspacePageTreeHandler,
   listWorkspacePagesHandler,
@@ -15,6 +16,7 @@ import {
 } from './pages.controller.js';
 import {
   CreatePageBodySchema,
+  DuplicatePageRequestSchema,
   GetPageQuerySchema,
   ListPagesQuerySchema,
   PageIdParamSchema,
@@ -81,4 +83,10 @@ pagesRouter.post(
   '/:id/restore',
   validateRequest({ params: PageIdParamSchema }),
   restorePageHandler
+);
+
+pagesRouter.post(
+  '/:id/duplicate',
+  validateRequest({ params: PageIdParamSchema, body: DuplicatePageRequestSchema }),
+  duplicatePageHandler
 );

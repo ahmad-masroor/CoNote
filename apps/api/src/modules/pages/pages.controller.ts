@@ -1,7 +1,8 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { CreatePageRequest, UpdatePageRequest } from '@conote/contracts';
+import type { CreatePageRequest, DuplicatePageRequest, UpdatePageRequest } from '@conote/contracts';
 import { AppError } from '../../middleware/errorHandler.js';
 import type { GetPageQuery, ListPagesQuery } from './pages.schema.js';
+import { duplicatePageForUser } from './pageDuplicate.service.js';
 import {
   createPage,
   getPageByIdForUser,
@@ -99,6 +100,28 @@ export async function updatePageHandler(
     res.status(200).json({
       success: true,
       data: page
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function duplicatePageHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    if (!req.user) throw new AppError('Authentication required', 401, 'UNAUTHORIZED');
+
+    const result = await duplicatePageForUser(
+      req.params.id,
+      req.user.id,
+      req.body as DuplicatePageRequest
+    );
+    res.status(201).json({
+      success: true,
+      data: result
     });
   } catch (error) {
     next(error);

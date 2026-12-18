@@ -22,6 +22,7 @@ import { pagesRouter, workspacePagesRouter } from './modules/pages/pages.router.
 import { workspaceSearchRouter } from './modules/search/search.router.js';
 import { pageShareLinksRouter, shareLinksRouter } from './modules/sharing/sharing.router.js';
 import { usersRouter } from './modules/users/users.router.js';
+import { pageTrashRouter, workspaceTrashRouter } from './modules/trash/trash.router.js';
 import { pageVersionsRouter, versionsRouter } from './modules/versions/versions.router.js';
 import { workspacesRouter } from './modules/workspaces/workspaces.router.js';
 import { pageYjsRouter } from './modules/realtime/yjs.router.js';
@@ -93,8 +94,10 @@ export function createApp(): Application {
   apiV1Router.use('/workspaces', workspaceDatabasesRouter);
   apiV1Router.use('/workspaces', workspaceSearchRouter);
   apiV1Router.use('/workspaces', workspaceCommentsRouter);
+  apiV1Router.use('/workspaces', workspaceTrashRouter);
   apiV1Router.use('/workspaces', workspacesRouter);
   // Mount per-route-auth page subrouters before pagesRouter so requireAuth runs once per /pages* request.
+  apiV1Router.use('/pages', pageTrashRouter);
   apiV1Router.use('/pages', pageYjsRouter);
   apiV1Router.use('/pages', pageBlocksRouter);
   apiV1Router.use('/pages', pageCommentsRouter);

@@ -1,7 +1,9 @@
 import { z } from 'zod';
 export {
   CreateShareLinkRequestSchema,
-  type CreateShareLinkRequest
+  DuplicateSharedPageRequestSchema,
+  type CreateShareLinkRequest,
+  type DuplicateSharedPageRequest
 } from '@conote/contracts';
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;

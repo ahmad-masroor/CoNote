@@ -1,15 +1,18 @@
 import { Router } from 'express';
-import { createApiRateLimiter } from '../../middleware/rateLimit.js';
+import { createApiRateLimiter, createShareLinkRateLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth } from '../../middleware/requireAuth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
   createShareLinkHandler,
+  duplicateSharedPageHandler,
+  getPageAccessHandler,
   getSharedPageByTokenHandler,
   listPageShareLinksHandler,
   revokeShareLinkHandler
 } from './sharing.controller.js';
 import {
   CreateShareLinkRequestSchema,
+  DuplicateSharedPageRequestSchema,
   ShareLinkIdParamSchema,
   SharePageParamSchema,
   ShareTokenParamSchema
@@ -35,18 +38,43 @@ export function createPageShareLinksRouter(): Router {
     listPageShareLinksHandler
   );
 
+  router.get(
+    '/:id/access',
+    requireAuth,
+    limiter,
+    validateRequest({ params: SharePageParamSchema }),
+    getPageAccessHandler
+  );
+
   return router;
 }
 
-export function createShareLinksRouter(): Router {
+export interface ShareLinksRouterRateLimitOptions {
+  tokenWindowMs?: number;
+  tokenMax?: number;
+}
+
+export function createShareLinksRouter(options?: ShareLinksRouterRateLimitOptions): Router {
   const router = Router();
   const limiter = createApiRateLimiter();
+  const tokenLimiter = createShareLinkRateLimiter({
+    windowMs: options?.tokenWindowMs,
+    max: options?.tokenMax
+  });
 
   router.get(
     '/:token',
-    limiter,
+    tokenLimiter,
     validateRequest({ params: ShareTokenParamSchema }),
     getSharedPageByTokenHandler
+  );
+
+  router.post(
+    '/:token/duplicate',
+    requireAuth,
+    tokenLimiter,
+    validateRequest({ params: ShareTokenParamSchema, body: DuplicateSharedPageRequestSchema }),
+    duplicateSharedPageHandler
   );
 
   router.delete(
