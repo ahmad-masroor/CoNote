@@ -82,3 +82,7 @@ flowchart LR
 - [ ] Workspace full-text search across titles and block content.
 - [ ] Comprehensive WCAG 2.1 AA accessibility audit (screen reader test, contrast, keyboard traps).
 - [ ] End-to-end integration test suite and final release candidate.
+
+## Phase 3 local delivery
+
+Typed databases, six shared views, row pages, CSV and Markdown export, CSV import and database trash are implemented. The editor entry point ships with the phase 4 block schema. Relation, rollup and row templates remain stretch work.
