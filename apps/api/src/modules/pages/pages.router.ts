@@ -10,6 +10,7 @@ import {
   createPageHandler,
   deletePageHandler,
   duplicatePageHandler,
+  getBacklinksHandler,
   getPageHandler,
   getWorkspacePageTreeHandler,
   listWorkspacePagesHandler,
@@ -96,3 +97,5 @@ pagesRouter.post(
 pagesRouter.post('/:id/files', validateRequest({params:PageIdParamSchema}),
   raw({type:'application/octet-stream',limit:'5mb',inflate:false}),upload);
 pagesRouter.get('/:id/files/:fileId',validateRequest({params:FileParamsSchema}),download);
+
+pagesRouter.get('/:id/backlinks',validateRequest({params:PageIdParamSchema}),getBacklinksHandler);

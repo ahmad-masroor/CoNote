@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { CreatePageRequest, DuplicatePageRequest, UpdatePageRequest } from '@conote/contracts';
+import { backlinks } from './backlinks.service.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import type { GetPageQuery, ListPagesQuery } from './pages.schema.js';
 import { duplicatePageForUser } from './pageDuplicate.service.js';
@@ -162,4 +163,10 @@ export async function restorePageHandler(
   } catch (error) {
     next(error);
   }
+}
+
+export async function getBacklinksHandler(req:Request,res:Response,next:NextFunction) {
+  try {
+    res.json({success:true,data:await backlinks(req.params.id,req.user!.id)});
+  } catch(error) { next(error); }
 }
