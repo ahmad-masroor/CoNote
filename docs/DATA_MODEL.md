@@ -98,6 +98,8 @@ Document node in the workspace navigation tree.
 - `{ workspaceId: 1, parentPageId: 1, orderIndex: 1 }`
 - `{ workspaceId: 1, isDeleted: 1 }`
 
+**Soft delete / trash lifecycle:** Deleting a page soft-deletes the page and all descendants with a shared `deletedAt` timestamp. Restore (`POST /pages/:id/restore`) restores the deleted batch. Trash listing lazily hard-purges pages whose `deletedAt` is older than **30 days** in bounded, idempotent batches (50 pages per batch, up to 4 batches per call); permanent delete / empty trash delete the page subtree and cascade blocks, comments, share links, version snapshots, notifications, import records, chat import records, and block batch receipts. Trash roots are deleted pages whose parent is missing or not deleted; descendant counts are computed from deleted pages sharing the same workspace.
+
 ---
 
 ### 2.5 `blocks`
@@ -153,22 +155,25 @@ Deleting a root comment deletes its replies. Unresolved counts are computed from
 ---
 
 ### 2.7 `shares`
-Public and restricted access links for pages.
+Share links for pages. **Two effective modes only:** `isPublic: true` (public read-only) and `isPublic: false` (workspace members only, requires authentication and workspace membership). `permission` is stored for backward compatibility but is reserved and ignored — `comment`/`edit` values never grant anonymous or cross-workspace write access; the UI only creates `view` links.
 
 | Field | Type | Constraints | Description |
 | :--- | :--- | :--- | :--- |
 | `_id` | ObjectId | Primary Key | Identifier |
 | `pageId` | ObjectId | Ref: pages, Required | Shared page |
+| `workspaceId` | ObjectId | Ref: workspaces, Required | Tenant scope |
 | `token` | String | Unique, Secure Random | Access token for URL |
-| `permission` | String | Enum: `view`, `comment`, `edit` | Granted access tier |
-| `isPublic` | Boolean | Default: false | Accessible without login |
+| `permission` | String | Enum: `view`, `comment`, `edit` | Reserved compatibility field (ignored for authorization; UI writes `view`) |
+| `isPublic` | Boolean | Default: false | `true` = public read-only; `false` = workspace members only |
 | `expiresAt` | Date | Nullable | Optional expiration date |
 | `createdBy` | ObjectId | Ref: users, Required | Creator of link |
 | `createdAt` | Date | Required | Timestamp |
+| `updatedAt` | Date | Required | Timestamp |
 
 **Indexes:**
 - `{ token: 1 }` (Unique)
 - `{ pageId: 1 }`
+- `{ workspaceId: 1, pageId: 1 }`
 
 ---
 

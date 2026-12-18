@@ -502,6 +502,62 @@ paths:
         '200':
           description: Page restored
 
+  /api/v1/pages/{id}/duplicate:
+    post:
+      summary: Duplicate a page and optionally its sub-pages
+      description: Copies beside the original (or into `parentPageId`). Limits are 100 pages, 2,000 blocks, and max nesting depth 8.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                includeChildren:
+                  type: boolean
+                  default: false
+                parentPageId:
+                  type: string
+                  nullable: true
+                title:
+                  type: string
+                  maxLength: 200
+      responses:
+        '201':
+          description: Duplicated page result `{ page, pagesCreated, blocksCreated }`
+        '400':
+          description: '`DUPLICATE_LIMIT_EXCEEDED` or `MAX_PAGE_DEPTH_EXCEEDED`'
+        '403':
+          description: Guest or non-member cannot duplicate
+
+  /api/v1/pages/{id}/permanent:
+    delete:
+      summary: Permanently delete a trashed page subtree (owner/admin)
+      description: Requires `MANAGE_SETTINGS`. Cascades blocks, comments, share links, versions, notifications, import records, chat import records, and batch receipts.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: '`{ deleted: true, pageId, deletedPages, deletedBlocks }`'
+        '400':
+          description: Page is active (`PAGE_NOT_DELETED`)
+        '403':
+          description: Owner/admin required
+
   /api/v1/pages/{id}/blocks:
     get:
       summary: Retrieve ordered active blocks for a page
@@ -986,7 +1042,7 @@ paths:
           description: Active share links
     post:
       summary: Create a page share link (owner/admin only)
-      description: Requires `MANAGE_SETTINGS` workspace permission (`owner` or `admin`).
+      description: 'Requires `MANAGE_SETTINGS` (`owner`/`admin`). Two modes: public read-only (`isPublic: true`) or workspace members only (`isPublic: false`). `permission` is reserved for compatibility and ignored; the UI only creates `view` links.'
       security:
         - bearerAuth: []
       parameters:
@@ -1005,20 +1061,40 @@ paths:
                 permission:
                   type: string
                   enum: [view, comment, edit]
+                  description: Reserved and ignored (compatibility only)
                 isPublic:
                   type: boolean
+                  description: '`true` = public read-only; `false` = workspace members only'
                 expiresAt:
                   type: string
                   format: date-time
                   nullable: true
       responses:
         '201':
-          description: Share link created
+          description: Share link created (emits `server:share_links_updated`)
+
+  /api/v1/pages/{id}/access:
+    get:
+      summary: List workspace members and active share links for a page (owner/admin only)
+      description: Requires `MANAGE_SETTINGS`; members/guests receive 403.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: '`{ pageId, workspaceId, members, shareLinks }`'
+        '403':
+          description: Owner/admin required
 
   /api/v1/share-links/{token}:
     get:
       summary: Retrieve shared page via token (strictly read-only)
-      description: 'Public share links (`isPublic: true`) allow anonymous READ-ONLY retrieval. Private links require Bearer auth and workspace membership. Comments, block edits, and Socket.IO writes always require authenticated workspace membership.'
+      description: 'Rate-limited per IP (`SHARE_LINK_RATE_LIMIT_*`, default 60 per 15 minutes). Public links (`isPublic: true`) allow anonymous READ-ONLY retrieval; workspace-members-only links (`isPublic: false`) require Bearer auth + workspace membership. `permission` values comment/edit are reserved and ignored; all writes require an authenticated workspace member.'
       parameters:
         - name: token
           in: path
@@ -1030,6 +1106,44 @@ paths:
           description: Shared page metadata and blocks returned (read-only)
         '401':
           description: Private share link requested without authentication
+        '403':
+          description: Authenticated user is not a member of the source workspace
+        '404':
+          description: Revoked or unknown share token (`SHARE_LINK_NOT_FOUND`)
+        '410':
+          description: Share link expired (`SHARE_LINK_EXPIRED`)
+        '429':
+          description: Too many share link token lookups (`RATE_LIMIT_EXCEEDED`)
+
+  /api/v1/share-links/{token}/duplicate:
+    post:
+      summary: Duplicate a shared page into the caller's workspace
+      description: Requires Bearer auth and edit access in the target workspace; private source links also require source workspace membership.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [workspaceId]
+              properties:
+                workspaceId:
+                  type: string
+      responses:
+        '201':
+          description: '`{ page, pagesCreated, blocksCreated }`'
+        '401':
+          description: Authentication required
+        '403':
+          description: No edit access to target workspace or private source link access
         '410':
           description: Share link expired (`SHARE_LINK_EXPIRED`)
 
@@ -1154,6 +1268,58 @@ paths:
       responses:
         '200':
           description: Page blocks restored to snapshot
+
+  /api/v1/workspaces/{id}/trash:
+    get:
+      summary: List trashed pages for a workspace
+      description: 'Paginated trashed root pages (with `descendantCount`). Lazily purges pages deleted more than 30 days ago in bounded, idempotent batches (50 per batch, up to 4 batches per call). Any workspace member including guests may read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        '200':
+          description: Paginated trashed pages with `meta`
+        '403':
+          description: Not a workspace member
+    delete:
+      summary: Empty workspace trash (owner/admin)
+      description: 'Permanently deletes trashed pages in bounded batches. Returns `{ deletedPages, deletedBlocks, hasMore }`; repeat if `hasMore` is true. Idempotent.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Empty trash result
+        '403':
+          description: Owner/admin required
 
   /api/v1/workspaces/{id}/search:
     get:

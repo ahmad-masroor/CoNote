@@ -88,6 +88,8 @@
 - `PATCH /api/v1/pages/:id`: Update page (`title`, `icon`, `coverUrl`, `parentPageId`).
 - `DELETE /api/v1/pages/:id`: Soft delete page (and cascade to descendants).
 - `POST /api/v1/pages/:id/restore`: Restore soft-deleted page from trash.
+- `POST /api/v1/pages/:id/duplicate`: Duplicate a page (`{ includeChildren?: boolean, parentPageId?: string | null, title? }`, member+). Copies beside the original (or into `parentPageId`) with limits: 100 pages, 2,000 blocks, max nesting depth 8 (`400 DUPLICATE_LIMIT_EXCEEDED` / `MAX_PAGE_DEPTH_EXCEEDED`). Emits `server:page_created` per new page and returns `{ page, pagesCreated, blocksCreated }`.
+- `DELETE /api/v1/pages/:id/permanent`: Permanently delete a trashed page subtree (owner/admin only; `400 PAGE_NOT_DELETED` if the page is active). Cascades blocks, comments, share links, versions, notifications, import records, chat import records, and batch receipts. Emits workspace `server:trash_updated`.
 
 ### 2.5 Block Management
 - `GET /api/v1/pages/:id/blocks`: Fetch all blocks for a page sorted by `orderKey`.
@@ -106,10 +108,13 @@
 - `GET /api/v1/workspaces/:id/comments/unresolved-counts`: Return a `{ [pageId]: unresolvedThreads }` map for the workspace (open root comments only), used for sidebar/page badges.
 
 ### 2.7 Sharing & Access Links
-- `POST /api/v1/pages/:id/share-links`: Generate share link (`{ permission: 'view' | 'comment' | 'edit', isPublic?, expiresAt? }`, `admin`/`owner`).
-- `GET /api/v1/pages/:id/share-links`: List active (non-expired) share links for a page (`admin`/`owner`).
-- `GET /api/v1/share-links/:token`: Retrieve `{ share, page, blocks }` via share token (allows anonymous access when `isPublic: true`; requires Bearer JWT + workspace membership when `isPublic: false`; returns `410 SHARE_LINK_EXPIRED` when expired).
-- `DELETE /api/v1/share-links/:id`: Revoke share link (`admin`/`owner`).
+- **Two modes only:** public read-only (`isPublic: true`) and workspace members only (`isPublic: false`). The web UI creates only `view` links. `permission` (`view | comment | edit`) is accepted for backwards compatibility but is **reserved and ignored** — stored `comment`/`edit` values never grant anonymous or cross-workspace writes. All comments, block mutations, and Socket.IO room joins/writes require an authenticated workspace member.
+- `POST /api/v1/pages/:id/share-links`: Generate share link (`{ permission?: 'view' | 'comment' | 'edit' (reserved), isPublic?, expiresAt? }`, `admin`/`owner` only). Emits workspace `server:share_links_updated { workspaceId, pageId }`.
+- `GET /api/v1/pages/:id/share-links`: List active (non-expired) share links for a page (`admin`/`owner` only).
+- `GET /api/v1/pages/:id/access`: Return page access data for the share dialog (`admin`/`owner` only; members/guests get `403`): `{ pageId, workspaceId, members: [{ userId, fullName, email, avatarUrl, color, role }], shareLinks: ShareLink[] }`.
+- `GET /api/v1/share-links/:token`: Retrieve `{ share, page, blocks }` via share token. Public links allow anonymous access; private links require Bearer JWT + workspace membership (`401 UNAUTHORIZED`/`403`); expired links return `410 SHARE_LINK_EXPIRED`; revoked/unknown tokens return `404 SHARE_LINK_NOT_FOUND`. Token lookups are rate-limited per IP (`SHARE_LINK_RATE_LIMIT_*`, default 60 requests / 15 minutes).
+- `POST /api/v1/share-links/:token/duplicate`: Authenticated user duplicates the shared page into a target workspace (`{ workspaceId }`, edit access required in target; private links additionally require source workspace membership). Returns `{ page, pagesCreated: 1, blocksCreated }` and emits `server:page_created` in the target workspace; expired links return `410`, duplicate limits apply.
+- `DELETE /api/v1/share-links/:id`: Revoke share link (`admin`/`owner`). Emits workspace `server:share_links_updated`.
 
 ### 2.8 Version Snapshots & Restoration
 - `GET /api/v1/pages/:id/versions`: List paginated snapshot metadata history (`?page=1&limit=20`). Summaries include `isAutomatic`, `isPreRestore`, and an optional hydrated `author` summary.
@@ -134,3 +139,12 @@
 
 ### 2.12 Realtime Yjs Ticket
 - `POST /api/v1/pages/:id/yjs-ticket`: Issue a single-use, in-memory ticket (`{ ticket, expiresAt }`) bound to the authenticated user and page, valid for ~30 seconds. Requires page view access (`guest+`); non-members get `403`, deleted pages `404`. The client passes the ticket as `?ticket=<ticket>` when opening `/yjs/<pageId>`. Tickets are single-use and never long-lived access tokens. The WebSocket upgrade re-checks page/workspace membership, derives awareness identity (`userId`, `name`, `color`) server-side, ignores client-supplied identity, caps connections per user (5), rooms per workspace (100), messages per frame (64 KB) and message rate (120 per 10 s), and closes sockets on permission revocation.
+
+### 2.13 Trash & Lazy Purge
+- `GET /api/v1/workspaces/:wId/trash?page=1&limit=20&q=`: List trashed root pages (paginated; each item is a `Page` plus `descendantCount`). Any workspace member including guests may read. Before listing, pages deleted more than 30 days ago are lazily purged in bounded, idempotent batches (50 pages per batch, up to 4 batches per call; `TRASH_PURGE_BATCH_SIZE` / `TRASH_PURGE_MAX_BATCHES`). Emits `server:trash_updated` when pages are purged.
+- `DELETE /api/v1/pages/:id/permanent`: Permanently delete a trashed page subtree (owner/admin). See §2.4.
+- `DELETE /api/v1/workspaces/:wId/trash`: Empty the workspace trash (owner/admin). Deletes trashed pages in bounded batches and returns `{ deletedPages, deletedBlocks, hasMore }`; repeat if `hasMore` is true. Emits `server:trash_updated`. Idempotent.
+- Soft-deleted pages remain restorable via `POST /api/v1/pages/:id/restore` (member+). Databases join trash in Phase 3.
+
+### 2.14 Export
+- `GET /api/v1/pages/:id/export?format=markdown|json`: Export active page content (any workspace member including guests; `default=json`). Markdown returns sanitized `text/markdown` with an attachment filename; JSON returns the envelope `{ success: true, data: { page, blocks } }`. No server-side PDF: the web Page menu downloads Markdown/JSON and offers browser **Print / Save as PDF** via a print stylesheet.

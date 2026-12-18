@@ -192,14 +192,17 @@ Emitted strictly to the initiating client when an optimistic version check fails
 ### 3.4 Workspace & Page REST Broadcast Events
 
 REST mutations broadcast lightweight sync events to `workspace:<workspaceId>`:
-- `server:page_created`: `{ workspaceId, page }`
+- `server:page_created`: `{ workspaceId, page }` (also emitted for every page created by duplication)
 - `server:page_updated`: `{ workspaceId, page }`
-- `server:page_deleted`: `{ workspaceId, pageId, deletedIds, deletedCount }`
+- `server:page_deleted`: `{ workspaceId, pageId, deletedIds, deletedCount }` (soft delete)
 - `server:page_restored`: `{ workspaceId, page, restoredCount }`
 - `server:workspace_updated`: `{ workspace }`
 - `server:workspace_member_added`: `{ workspaceId, member }`
 - `server:workspace_member_updated`: `{ workspaceId, member }`
 - `server:workspace_member_removed`: `{ workspaceId, userId }`
+- `server:share_links_updated`: `{ workspaceId, pageId }` — emitted when a share link is created or revoked; open Share dialogs should refetch access/links.
+- `server:trash_updated`: `{ workspaceId }` — emitted when trash changes from permanent delete, empty trash, or lazy purge; open Trash views should refetch.
+- `server:comment_counts_updated`: see §3.6.
 
 ---
 

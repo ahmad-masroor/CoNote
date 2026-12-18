@@ -209,6 +209,7 @@ See `.env.example` for the full list. Notable variables:
 | `MONGO_URI` | `mongodb://127.0.0.1:27017/conote_dev` | API database |
 | `MONGO_TEST_URI` | `mongodb://127.0.0.1:27017/conote_test` | Integration test database (`*_test` only) |
 | `INVITE_RATE_LIMIT_WINDOW_MS` / `INVITE_RATE_LIMIT_MAX_REQUESTS` | `900000` / `20` | Per-actor limit for workspace invite-by-email requests |
+| `SHARE_LINK_RATE_LIMIT_WINDOW_MS` / `SHARE_LINK_RATE_LIMIT_MAX_REQUESTS` | `900000` / `60` | Per-IP limit for share-token lookups (`GET /share-links/:token` and duplicate-by-token) |
 | `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX_REQUESTS` | `900000` / `100` | General API rate limits |
 | `AUTH_RATE_LIMIT_*` | `900000` / `10` | Login/register rate limits |
 | `IMPORT_RATE_LIMIT_*` | `900000` / `20` | Import rate limits |
