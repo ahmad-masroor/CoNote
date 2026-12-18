@@ -71,6 +71,7 @@ function Block({ b, n, ro, composing, here, menuOpen, activeOption, onInput, onK
 
 export type EditorProps = {
   pageId: string; ws: Workspace; user: UserSummary; go: (p: string) => void; dirty: MutableRefObject<boolean>; socket: Socket;
+  rowTitle?: string;
   commentCount?: number; onCommentCountChange?: (pageId: string, count: number) => void;
 };
 
@@ -143,7 +144,7 @@ export default function Editor(props: EditorProps) {
     : <p role="status" className="empty">Loading page...</p>}</div>;
 }
 
-function LegacyEditor({ pageId, ws, user, go, dirty, socket, commentCount, onCommentCountChange }: EditorProps) {
+function LegacyEditor({ pageId, rowTitle, ws, user, go, dirty, socket, commentCount, onCommentCountChange }: EditorProps) {
   const [page, setPage] = useState<Page | null>(null), [blocks, setBlocks] = useState<BlockT[]>([]), [people, setPeople] = useState<UserPresence[]>([]);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentBlockId, setCommentBlockId] = useState<string | null>(null);
@@ -451,7 +452,7 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket, commentCount, onCom
     <div className={`editor-with-panel${commentsOpen ? ' comments-open' : ''}`}>
       <div className="editor-main">
     <article className="doc" ref={doc}>
-      <input className="title" value={page.title} readOnly={ro} aria-label="Page title" onChange={e => setPage({ ...page, title: e.target.value })} onBlur={saveTitle} />
+      {rowTitle === undefined && <input className="title" value={page.title} readOnly={ro} aria-label="Page title" onChange={e => setPage({ ...page, title: e.target.value })} onBlur={saveTitle} />}
       {loadError && <><p className="err" role="alert">Could not refresh this page. {loadError}</p><button className="btn ghost" onClick={retry}>Retry page</button></>}
       {note && <p className="err" role="alert">{note}</p>}
       {displayed.map((b, i) => {

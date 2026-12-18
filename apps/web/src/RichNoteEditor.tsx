@@ -183,10 +183,11 @@ function applySnapshot(view: EditorView, doc: PMNode, resetHistory: boolean) {
   if (tr.docChanged) view.dispatch(tr);
 }
 
-function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unavailable, commentCount, onCommentCountChange }: EditorProps & {
+function NoteSurface({ page, rowTitle, initial, pageId, ws, user, dirty, socket, go, unavailable, commentCount, onCommentCountChange }: EditorProps & {
   page: Page; initial: SavedNoteBlock[]; unavailable: (message: string) => void;
 }) {
   const [title, setTitle] = useState(page.title);
+  useEffect(() => { if (rowTitle !== undefined) setTitle(rowTitle); }, [rowTitle]);
   const [phase, setPhase] = useState<NoteSaveState>({ phase: 'saved' });
   const [statusError, setStatusError] = useState('');
   const [syncError, setSyncError] = useState('');
@@ -487,7 +488,7 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
     <div className={`editor-with-panel${commentsOpen ? ' comments-open' : ''}`}>
       <div className="editor-main">
     <article className="doc rich-note">
-      <input className="title" value={title} readOnly={ro} aria-label="Page title" onChange={event => setTitle(event.target.value)} onBlur={saveTitle} />
+      {rowTitle === undefined && <input className="title" value={title} readOnly={ro} aria-label="Page title" onChange={event => setTitle(event.target.value)} onBlur={saveTitle} />}
       {statusError && <p className="err" role="alert">{statusError}</p>}
       {syncError && <div className="save-issue"><p role="alert">Could not refresh this note. {syncError}</p><button className="btn ghost" onClick={() => sync.current?.refresh()}>Retry refresh</button></div>}
       {issue && <div className="save-issue">

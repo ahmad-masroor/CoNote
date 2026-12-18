@@ -127,7 +127,11 @@ describe('Database workspace and row isolation', () => {
       .set(auth)
       .send({ expectedVersion: 1, properties: { title: 'D' } })
       .expect(409);
-    await request(app).delete(rowPath).set(auth).send({ expectedVersion: 2 }).expect(200);
+    await request(app).patch('/api/v1/pages/' + row.pageId).set(auth).send({ title: 'Renamed page' }).expect(200);
+    const renamed = await request(app).get(rowPath).set(auth).expect(200);
+    expect(renamed.body.data.row.properties.title).toBe('Renamed page');
+    await request(app).delete(rowPath).set(auth).send({ expectedVersion: 2 }).expect(409);
+    await request(app).delete(rowPath).set(auth).send({ expectedVersion: 3 }).expect(200);
     await request(app).delete(path).set(auth).expect(200);
     await request(app)
       .post(path + '/restore')

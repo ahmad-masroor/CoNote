@@ -158,7 +158,7 @@ export default function DatabasePage({ id, viewId, rowId, ...editor }: Props) {
             </div>
           )}
         </section>
-        {row.pageId && <Editor key={row.pageId} {...editor} pageId={row.pageId} />}
+        {row.pageId && <Editor key={row.pageId} {...editor} pageId={row.pageId} rowTitle={String(row.properties.title || 'Untitled')} />}
       </>
     );
   }

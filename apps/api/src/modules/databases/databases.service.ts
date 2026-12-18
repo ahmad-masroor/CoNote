@@ -8,7 +8,7 @@ import { assertWorkspaceAccess } from '../permissions/permissions.service.js';
 import { getRealtimeBroadcaster } from '../realtime/realtime.broadcaster.js';
 import { BlockModel } from '../blocks/blocks.model.js';
 import { generateOrderKeyBetween, isValidOrderKey } from '../blocks/fractionalOrder.js';
-import { PageModel } from '../pages/pages.model.js';
+import { PageModel, toPageDto } from '../pages/pages.model.js';
 import { buildConditions, defaults, field, invalid, validateCells } from './databases.query.js';
 import type {
   CreateDatabaseBody,
@@ -43,6 +43,13 @@ async function access(id: string, userId: string, permission = roles.EDIT_CONTEN
   const { workspace } = await assertWorkspaceAccess(String(db.workspaceId), userId, permission);
   if (workspace.isArchived && permission !== roles.VIEW_WORKSPACE) invalid('Workspace is archived');
   return db;
+}
+
+async function notifyRowPage(workspaceId: string, pageId: string, event: 'created' | 'updated') {
+  const page = await PageModel.findOne({ _id: pageId, workspaceId, isDeleted: false });
+  if (page) getRealtimeBroadcaster().emitWorkspaceEvent(workspaceId, 'server:page_' + event, {
+    workspaceId, page: toPageDto(page)
+  });
 }
 
 async function columnsFor(db: DatabaseLean): Promise<DatabaseProperty[]> {
@@ -129,7 +136,8 @@ export async function getDatabaseWithRows(
   ).map(toDatabaseViewDto);
   const view = views.find((v) => v.id === query.viewId);
   if (query.viewId && !view) invalid('View unavailable');
-  const config = ViewConfigSchema.parse(view?.config ?? {});
+  const parsed = ViewConfigSchema.safeParse(view?.config ?? {});
+  const config = parsed.success ? parsed.data : {};
   const conditions = buildConditions(columns, config);
   const filter = {
     databaseId: new Types.ObjectId(databaseId),
@@ -253,6 +261,9 @@ export async function createDatabaseRow(databaseId: string, userId: string, inpu
   if (input.duplicateId && input.pageId) invalid('Duplicate into a new page');
   if (input.pageId && !(await PageModel.exists({ _id: input.pageId, workspaceId, isDeleted: false })))
     invalid('Page unavailable');
+  if (input.pageId && await DatabaseRowModel.exists({ pageId: input.pageId, isDeleted: false })) {
+    invalid('Page is already linked to a row');
+  }
   const orderKey = await position(databaseId);
   const result = await withOptionalTransaction(async (session) => {
     const pageId =
@@ -290,6 +301,7 @@ export async function createDatabaseRow(databaseId: string, userId: string, inpu
     }).save({ session });
   });
   changed(db);
+  if (!input.pageId) await notifyRowPage(workspaceId, String(result.pageId), 'created');
   return toDatabaseRowDto(result);
 }
 
@@ -342,6 +354,9 @@ export async function updateDatabaseRow(
     return updated;
   });
   changed(db);
+  if (!remove && (!row.pageId || input.properties?.title !== undefined)) {
+    await notifyRowPage(workspaceId, String(result.pageId), row.pageId ? 'updated' : 'created');
+  }
   return toDatabaseRowDto(result);
 }
 

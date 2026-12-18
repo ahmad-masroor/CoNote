@@ -7,6 +7,8 @@ import type {
   UpdatePageRequest,
   WorkspaceRole
 } from '@conote/contracts';
+import { withOptionalTransaction } from '../../db/transaction.js';
+import { DatabaseModel, DatabaseRowModel } from '../databases/databases.model.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import { WORKSPACE_PERMISSIONS } from '../permissions/permissions.constants.js';
 import { assertWorkspaceAccess } from '../permissions/permissions.service.js';
@@ -405,19 +407,33 @@ export async function updatePageForUser(
   if (input.parentPageId !== undefined) updateFields.parentPageId = input.parentPageId;
   if (input.orderIndex !== undefined) updateFields.orderIndex = input.orderIndex;
 
-  const updated = await PageModel.findByIdAndUpdate(
-    pageId,
-    { $set: updateFields },
-    { new: true, runValidators: true }
-  )
-    .lean<PageLean>()
-    .exec();
+  const save = async (session: mongoose.ClientSession | null) => {
+    const updated = await PageModel.findByIdAndUpdate(
+      pageId,
+      { $set: updateFields },
+      { returnDocument: 'after', runValidators: true, session }
+    ).lean<PageLean>().exec();
 
-  if (!updated) {
-    throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+    if (!updated) throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+    const page = toPageDto(updated);
+    if (input.title === undefined || page.title === existing.title) return { page, linked: [] };
+
+    const rows = await DatabaseRowModel.distinct('databaseId', { pageId, isDeleted: false }).session(session);
+    const linked = rows.length
+      ? await DatabaseModel.distinct('_id', { _id: { $in: rows }, workspaceId }).session(session)
+      : [];
+    if (linked.length) await DatabaseRowModel.updateMany(
+      { pageId, databaseId: { $in: linked }, isDeleted: false },
+      { $set: { 'properties.title': page.title, updatedBy: userId }, $inc: { version: 1 } }
+    ).session(session);
+    return { page, linked };
+  };
+  const { page, linked } = input.title === undefined ? await save(null) : await withOptionalTransaction(save);
+  for (const databaseId of linked) {
+    getRealtimeBroadcaster().emitWorkspaceEvent(workspaceId, 'server:database_updated', {
+      workspaceId, databaseId: String(databaseId)
+    });
   }
-
-  const page = toPageDto(updated);
   getRealtimeBroadcaster().emitWorkspaceEvent(workspaceId, 'server:page_updated', {
     workspaceId,
     page
