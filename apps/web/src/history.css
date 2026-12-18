@@ -56,6 +56,7 @@
 .history-divider { border: 0; border-block-start: 2px solid var(--line); }
 .history-error { display: grid; gap: .35rem; justify-items: start; padding: .65rem; background: var(--sheet); border-inline-start: 3px solid #9c2f23; font-size: .8125rem; }
 .history-error p { margin: 0; color: #9c2f23; }
+.history-limit-note { margin: .1rem 0 0; color: #9c2f23; font-size: .75rem; font-weight: 400; }
 .history-dialog .empty-state { margin-block: .35rem; }
 
 @media (max-width: 53.75em) {

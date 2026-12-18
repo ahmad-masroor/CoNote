@@ -28,6 +28,8 @@ function formatTime(iso: string): string {
     : date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
+const MANUAL_VERSION_LIMIT = 100;
+
 function versionLabel(version: VersionSnapshotSummary): string {
   if (version.title) return version.title;
   if (version.isPreRestore) return `Before restore #${version.versionNumber}`;
@@ -250,6 +252,19 @@ export default function VersionHistoryDialog({
     () => versions?.find((version) => version.id === selectedId) ?? null,
     [versions, selectedId]
   );
+  const manualNamedCount = useMemo(
+    () =>
+      versions?.filter(
+        (version) => !version.isPreRestore && (!version.isAutomatic || Boolean(version.title))
+      ).length ?? 0,
+    [versions]
+  );
+  const atManualVersionLimit = manualNamedCount >= MANUAL_VERSION_LIMIT;
+  const renameBlocked =
+    atManualVersionLimit &&
+    !!selected &&
+    selected.isAutomatic === true &&
+    !selected.title;
 
   const diffEntries = useMemo(() => {
     if (!detail || !currentBlocks) return [];
@@ -273,7 +288,11 @@ export default function VersionHistoryDialog({
       notify('Version snapshot saved.');
       await loadVersions(created.id);
     } catch (error) {
-      notify((error as Error).message || 'Could not save a snapshot.', { tone: 'error' });
+      const message =
+        (error as { code?: string }).code === 'VERSION_LIMIT_REACHED'
+          ? `This page has reached the ${MANUAL_VERSION_LIMIT} manual or named version limit. New snapshots are blocked until versions are removed.`
+          : (error as Error).message || 'Could not save a snapshot.';
+      notify(message, { tone: 'error' });
     } finally {
       setSavingName(false);
     }
@@ -292,7 +311,11 @@ export default function VersionHistoryDialog({
       setDetail((current) => (current && current.id === updated.id ? { ...current, ...updated } : current));
       notify('Version renamed.');
     } catch (error) {
-      notify((error as Error).message || 'Could not rename the version.', { tone: 'error' });
+      const message =
+        (error as { code?: string }).code === 'VERSION_LIMIT_REACHED'
+          ? `This page has reached the ${MANUAL_VERSION_LIMIT} manual or named version limit. Naming another snapshot is blocked until versions are removed.`
+          : (error as Error).message || 'Could not rename the version.';
+      notify(message, { tone: 'error' });
     } finally {
       setRenaming(false);
     }
@@ -354,10 +377,15 @@ export default function VersionHistoryDialog({
               placeholder="Optional name, e.g. Before restructuring"
               onChange={(event) => setDraftTitle(event.target.value)}
             />
-            <button type="submit" className="btn dark" disabled={savingName}>
+            <button type="submit" className="btn dark" disabled={savingName || atManualVersionLimit}>
               {savingName ? 'Saving…' : 'Snapshot'}
             </button>
           </div>
+          {atManualVersionLimit && (
+            <p className="history-limit-note" role="status">
+              Manual/named version limit reached ({MANUAL_VERSION_LIMIT}). Pre-restore and automatic snapshots are still kept automatically.
+            </p>
+          )}
         </form>
       )}
 
@@ -461,10 +489,24 @@ export default function VersionHistoryDialog({
                       placeholder="Add a name to this snapshot"
                       onChange={(event) => setEditTitle(event.target.value)}
                     />
-                    <button type="submit" className="btn ghost small" disabled={renaming || !editTitle.trim()}>
+                    <button
+                      type="submit"
+                      className="btn ghost small"
+                      disabled={renaming || !editTitle.trim() || renameBlocked}
+                      title={
+                        renameBlocked
+                          ? 'Manual/named version limit reached. Naming this snapshot is blocked.'
+                          : undefined
+                      }
+                    >
                       {renaming ? 'Saving…' : 'Rename'}
                     </button>
                   </div>
+                  {renameBlocked && (
+                    <p className="history-limit-note" role="status">
+                      Naming this automatic snapshot would exceed the {MANUAL_VERSION_LIMIT} manual/named version limit.
+                    </p>
+                  )}
                 </form>
               )}
 
