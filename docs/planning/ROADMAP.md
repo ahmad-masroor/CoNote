@@ -86,3 +86,7 @@ flowchart LR
 ## Phase 3 local delivery
 
 Typed databases, six shared views, row pages, CSV and Markdown export, CSV import and database trash are implemented. The editor entry point ships with the phase 4 block schema. Relation, rollup and row templates remain stretch work.
+
+## Phase 4 local delivery
+
+The current upgrade plan uses phase 4 for editor extensions. See PHASE_4_EDITOR.md for the rich blocks, attachments and links. See PHASE_3_DATABASES.md for phase 3. Historical sprint numbers above refer to the original backend plan.
