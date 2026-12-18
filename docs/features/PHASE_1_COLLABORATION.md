@@ -50,7 +50,7 @@ Atlas M0 was not directly reachable from this work environment (`.env` uses a pl
 | Synthetic large page (~120 chars/block) | 500 | 285,425 B (~278.7 KiB) | ~571 B |
 
 - **Average per block:** roughly **0.57 KB** (plus ~0.5 KB per snapshot document overhead) for paragraph-sized blocks; a seeded 6-block demo snapshot is ~2.9 KB.
-- **M0 capacity context:** M0 provides 512 MiB (~537 MB) shared with all collections and indexes. At ~28.6 KB per 50-block snapshot, raw capacity is roughly 18,000 snapshots; leaving headroom for other collections/indexes (~50–60% usable) suggests roughly 9,000–11,000 such snapshots. Per page, the 50-snapshot automatic cap bounds automatic history to about 1.4 MB for a page with 50-block content; exempt manual/named/pre-restore snapshots have no server cap and are the main growth risk to monitor (consider a workspace-level exempt cap or gzip in Phase 7).
+- **M0 capacity context:** M0 provides 512 MiB (~537 MB) shared with all collections and indexes. At ~28.6 KB per 50-block snapshot, raw capacity is roughly 18,000 snapshots; leaving headroom for other collections/indexes (~50–60% usable) suggests roughly 9,000–11,000 such snapshots. Per page, the 50-snapshot automatic cap bounds automatic history to about 1.4 MB for a page with 50-block content. Follow-up caps bound the other classes: newest 10 pre-restore snapshots and at most 100 manual/named versions per page (about 3 MB for a 50-block page at the manual/named cap). Exempt-snapshot caps are documented in `API_CONTRACT.md` and enforced server-side.
 - 500-block pages at ~285 KB per snapshot reach the 50-snapshot automatic cap at ~14 MB per page; retention keeps long pages bounded in count, not in bytes.
 
 ## Security notes
