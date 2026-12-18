@@ -1,4 +1,6 @@
-import { Router } from 'express';
+import { FileParamsSchema } from '@conote/contracts';
+import { upload, download } from './attachments.controller.js';
+import { Router, raw } from 'express';
 import { createApiRateLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth } from '../../middleware/requireAuth.js';
 import { validateRequest } from '../../middleware/validate.js';
@@ -90,3 +92,7 @@ pagesRouter.post(
   validateRequest({ params: PageIdParamSchema, body: DuplicatePageRequestSchema }),
   duplicatePageHandler
 );
+
+pagesRouter.post('/:id/files', validateRequest({params:PageIdParamSchema}),
+  raw({type:'application/octet-stream',limit:'5mb',inflate:false}),upload);
+pagesRouter.get('/:id/files/:fileId',validateRequest({params:FileParamsSchema}),download);

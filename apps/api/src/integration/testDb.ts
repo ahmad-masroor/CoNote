@@ -97,6 +97,8 @@ export async function clearTestDatabase(): Promise<void> {
 
   await Promise.all([
     BlockBatchReceiptModel.deleteMany({}).exec(),
+    mongoose.connection.db!.collection('attachments.files').deleteMany({}),
+    mongoose.connection.db!.collection('attachments.chunks').deleteMany({}),
     DatabaseRowModel.deleteMany({}).exec(),
     DatabaseViewModel.deleteMany({}).exec(),
     DatabaseModel.deleteMany({}).exec(),
