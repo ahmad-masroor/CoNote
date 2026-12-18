@@ -1,9 +1,16 @@
 import mongoose from 'mongoose';
 import { RefreshTokenModel } from '../modules/auth/refreshToken.model.js';
 import { SessionModel } from '../modules/auth/session.model.js';
+import { BlockBatchReceiptModel } from '../modules/blocks/blockBatchReceipt.model.js';
 import { BlockModel } from '../modules/blocks/blocks.model.js';
 import { CommentModel } from '../modules/comments/comments.model.js';
+import {
+  DatabaseModel,
+  DatabaseRowModel,
+  DatabaseViewModel
+} from '../modules/databases/databases.model.js';
 import { ImportRecordModel } from '../modules/imports/imports.model.js';
+import { ChatImportRecordModel } from '../modules/integrations/chatImportRecord.model.js';
 import { NotificationModel } from '../modules/notifications/notifications.model.js';
 import { PageModel } from '../modules/pages/pages.model.js';
 import { ShareLinkModel } from '../modules/sharing/sharing.model.js';
@@ -89,6 +96,11 @@ export async function clearTestDatabase(): Promise<void> {
   if (mongoose.connection.readyState !== 1) return;
 
   await Promise.all([
+    BlockBatchReceiptModel.deleteMany({}).exec(),
+    DatabaseRowModel.deleteMany({}).exec(),
+    DatabaseViewModel.deleteMany({}).exec(),
+    DatabaseModel.deleteMany({}).exec(),
+    ChatImportRecordModel.deleteMany({}).exec(),
     ImportRecordModel.deleteMany({}).exec(),
     NotificationModel.deleteMany({}).exec(),
     VersionSnapshotModel.deleteMany({}).exec(),
