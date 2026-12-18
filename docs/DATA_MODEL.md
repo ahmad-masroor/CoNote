@@ -254,3 +254,9 @@ Audit trail and log for imported files.
 ## Phase 3 databases
 
 Databases store up to 64 ordered columns keyed by stable IDs. The title ID is reserved. Row properties store typed values including ISO date strings or start/end pairs and member IDs. Timestamps come from row metadata. Rows reference pages and carry a version and fractional orderKey. The compound index ends with orderKey and _id for deterministic pagination. Pre-schema databases infer fields from up to 100 rows. Saved views hold a typed config with grouped predicates, sort, grouping, layout and search. Soft deletion hides the database as a unit. Permanent purge removes rows and views, preserving independent page records.
+
+## Phase 4 rich content
+
+Two partial indexes cover block pageRef and inlineMarks.pageRef within the workspace. Reverse lookup excludes deleted blocks and pages and reads current page titles. Search also covers child paragraphs, grid cells, column text, alt text, file names and web addresses.
+
+GridFS uses attachments.files and attachments.chunks. The metadata contains pageId, workspaceId, userId and detected MIME type. Each file is limited to 5 MiB, each uploader to 25 MiB and each workspace to 100 MiB. The quota check and upload queue assume one API instance. Atlas M0 has 512 MB for the entire database including indexes, snapshots and attachments. Deleted blocks and historical snapshots may still reference files, so storage use persists after block deletion. For S3 or Cloudinary, implement the StorageProvider put/get methods, preserve metadata, stable IDs, authorization and quotas, then migrate existing objects before switching reads.

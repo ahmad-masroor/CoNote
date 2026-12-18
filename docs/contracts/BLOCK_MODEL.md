@@ -120,3 +120,21 @@ interface BlockOperation {
   timestamp: string;         // ISO-8601
 }
 ```
+
+## Rich editor extensions
+
+The batch protocol continues to key each top-level block by UUID and expected version. Rich widgets use inline content for the caption or TeX source and structured properties for the rest. Property updates, duplication and move operations use ProseMirror transactions. Standalone MongoDB uses the basic editor, which treats advanced and marked blocks as read-only.
+
+| Type | Properties |
+| --- | --- |
+| toggle | children, an ordered array of paragraph strings |
+| table | grid, a rectangular string matrix, and header |
+| columns | columns, two to four arrays of paragraph strings |
+| image and file | assetId, fileName, alt, width in percent, optional imported image url |
+| bookmark and embed | url, HTTP(S) only. Frames additionally require approved HTTPS player origins and paths |
+| equation | TeX in content |
+| page_link | pageRef, the target page ID |
+| toc | Headings computed from the document |
+| database_view | databaseId and optional viewId |
+
+Blocks support indent from 0 to 8 and six-digit hex color. Inline UTF-16 ranges add strike, code, textColor, highlight, math, link, date, mention and pageRef. Mentions store workspace user IDs. Links retain IDs through renames. Markdown export adds a bounded base64url JSON comment around a readable fallback. Import validates properties and uses the existing sanitizer. Attachment IDs resolve within their workspace.

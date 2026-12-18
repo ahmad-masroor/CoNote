@@ -154,3 +154,9 @@
 Under /api/v1, GET or POST /workspaces/{id}/databases lists or creates databases. Use trash=true for deleted entries. GET /databases/{id} accepts viewId, limit (1–100), cursor or legacy page and returns database, rows, views, total and nextCursor. Omit viewId for unfiltered export. PATCH accepts changed metadata and the ordered columns array. DELETE moves the database to trash. POST /restore and DELETE /permanent act on a trashed database. Only admins and owners may purge.
 
 POST /databases/{id}/rows accepts properties, optional pageId or duplicateId. GET /rows/{rowId} under that database returns database and row. PATCH merges properties, can move before beforeId (null appends), and requires expectedVersion. DELETE also requires expectedVersion in the JSON body. Stale writes return 409. POST /views and PATCH or DELETE /views/{viewId} manage shared views. Config uses mode and groups of rules with field, op and value. Writes require an active workspace and edit access.
+
+## Editor resources
+
+All routes require bearer authentication. POST /api/v1/pages/{id}/files accepts application/octet-stream up to 5 MiB from editors in active workspaces. The server checks signatures for PNG, JPEG, WebP, GIF and PDF, or validates UTF-8 text. Success returns 201 with id, mime and size. A size or quota failure returns 413, unsupported bytes return 415. GET /api/v1/pages/{id}/files/{fileId} checks page access and workspace ownership of the object, then streams an attachment with nosniff and private, no-store caching. The binary download is outside the JSON envelope.
+
+GET /api/v1/pages/{id}/backlinks returns an array of active source page IDs and titles. Advanced blocks and marks use the existing create, update and batch routes.

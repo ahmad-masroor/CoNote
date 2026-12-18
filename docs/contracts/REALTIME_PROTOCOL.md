@@ -311,3 +311,7 @@ When a client loses network connection:
 ## Database invalidation
 
 After a row, schema, view or database mutation, server:database_updated sends workspaceId and databaseId to the workspace room. Refetch the selected view or row and sidebar on receipt or reconnect. Trash operations also emit server:trash_updated.
+
+## Rich blocks
+
+Rich widgets use server:block_applied and the existing page refresh path, including reconnect. Reference previews listen for server:database_updated and page updates. Attachment bytes stay on authenticated HTTP routes.
