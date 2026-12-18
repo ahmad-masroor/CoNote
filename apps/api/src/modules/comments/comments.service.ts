@@ -20,8 +20,7 @@ import {
   type WorkspaceMembershipLean
 } from '../workspaces/workspaces.model.js';
 import { CommentModel, toCommentDto, type CommentLean } from './comments.model.js';
-
-export const MAX_NOTIFICATION_FANOUT = 50;
+import { planCommentNotifications } from './comments.notifications.js';
 
 async function loadAuthorSummaryMap(
   authorIds: Array<string>
@@ -109,43 +108,8 @@ async function dispatchCommentNotifications(options: {
 }): Promise<void> {
   const actor = await UserModel.findById(options.actorId).lean<UserLean>().exec();
   const actorLabel = actor?.fullName ?? 'A collaborator';
-  const notified = new Set<string>();
-  let sentCount = 0;
 
-  async function notify(
-    userId: string,
-    type: 'mention' | 'comment',
-    message: string
-  ): Promise<void> {
-    if (
-      userId === options.actorId ||
-      notified.has(userId) ||
-      sentCount >= MAX_NOTIFICATION_FANOUT
-    ) {
-      return;
-    }
-    notified.add(userId);
-    sentCount += 1;
-    await createNotification({
-      userId,
-      type,
-      actorId: options.actorId,
-      pageId: options.pageId,
-      workspaceId: options.workspaceId,
-      blockId: options.blockId,
-      commentId: options.commentId,
-      message
-    });
-  }
-
-  for (const mentionedUserId of options.mentions) {
-    await notify(
-      mentionedUserId,
-      'mention',
-      `${actorLabel} mentioned you in a comment on "${options.pageTitle}"`
-    );
-  }
-
+  let commentRecipientIds: string[] = [options.blockAuthorId];
   if (options.parentId) {
     const thread = await CommentModel.find({
       blockId: options.blockId,
@@ -165,27 +129,37 @@ async function dispatchCommentNotifications(options: {
         replyAuthorIds.push(String(comment.authorId));
       }
     }
-
-    const recipients = [
+    commentRecipientIds = [
       ...(rootAuthorId ? [rootAuthorId] : []),
       options.blockAuthorId,
       ...replyAuthorIds
     ];
-    for (const recipientId of recipients) {
-      await notify(
-        recipientId,
-        'comment',
-        `${actorLabel} replied in a comment thread on "${options.pageTitle}"`
-      );
-    }
-    return;
   }
 
-  await notify(
-    options.blockAuthorId,
-    'comment',
-    `${actorLabel} commented on your block in "${options.pageTitle}"`
-  );
+  const plan = planCommentNotifications({
+    actorId: options.actorId,
+    mentionIds: options.mentions,
+    commentRecipientIds
+  });
+
+  for (const notification of plan) {
+    const message =
+      notification.type === 'mention'
+        ? `${actorLabel} mentioned you in a comment on "${options.pageTitle}"`
+        : options.parentId
+          ? `${actorLabel} replied in a comment thread on "${options.pageTitle}"`
+          : `${actorLabel} commented on your block in "${options.pageTitle}"`;
+    await createNotification({
+      userId: notification.userId,
+      type: notification.type,
+      actorId: options.actorId,
+      pageId: options.pageId,
+      workspaceId: options.workspaceId,
+      blockId: options.blockId,
+      commentId: options.commentId,
+      message
+    });
+  }
 }
 
 async function emitCommentCounts(pageId: string, workspaceId: string): Promise<void> {
