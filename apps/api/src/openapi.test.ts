@@ -50,6 +50,12 @@ describe('OpenAPI contract document', () => {
     expect(paths['/api/v1/pages/{id}/yjs-ticket']?.post).toBeDefined();
     expect(paths['/api/v1/versions/{id}']?.patch).toBeDefined();
     expect(paths['/api/v1/users/search']).toBeUndefined();
+    expect(paths['/api/v1/pages/{id}/access']?.get).toBeDefined();
+    expect(paths['/api/v1/pages/{id}/duplicate']?.post).toBeDefined();
+    expect(paths['/api/v1/pages/{id}/permanent']?.delete).toBeDefined();
+    expect(paths['/api/v1/share-links/{token}/duplicate']?.post).toBeDefined();
+    expect(paths['/api/v1/workspaces/{id}/trash']?.get).toBeDefined();
+    expect(paths['/api/v1/workspaces/{id}/trash']?.delete).toBeDefined();
   });
 
   it('has no broken local $ref pointers', () => {
