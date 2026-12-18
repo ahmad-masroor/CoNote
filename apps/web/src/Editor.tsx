@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type Keyb
 import type { Block as BlockT, BlockOperationType, Page, PageBlockEditingCapabilities, ServerPermissionRevoked, UserPresence, UserSummary, Workspace, YjsTicketResponse } from '@conote/contracts';
 import type { Socket } from 'socket.io-client';
 import { api, YJS_WS_URL } from './api';
+import CommentsPanel, { readCommentDeepLink } from './CommentsPanel';
 import { blockSaveStatus, blockWithDraft, createBlockDrafts, type BlockDraft } from './blockDrafts';
 import { expectedEditorLength, readEditorText } from './editorText';
 import { createPageBlocks } from './pageBlocks';
@@ -67,6 +68,7 @@ function Block({ b, n, ro, composing, here, menuOpen, activeOption, onInput, onK
 
 export type EditorProps = {
   pageId: string; ws: Workspace; user: UserSummary; go: (p: string) => void; dirty: MutableRefObject<boolean>; socket: Socket;
+  commentCount?: number; onCommentCountChange?: (pageId: string, count: number) => void;
 };
 
 function YjsCursorOverlay({ pageId, user }: { pageId: string; user: UserSummary }) {
@@ -138,8 +140,11 @@ export default function Editor(props: EditorProps) {
     : <p role="status" className="empty">Loading page...</p>}</div>;
 }
 
-function LegacyEditor({ pageId, ws, user, go, dirty, socket }: EditorProps) {
+function LegacyEditor({ pageId, ws, user, go, dirty, socket, commentCount, onCommentCountChange }: EditorProps) {
   const [page, setPage] = useState<Page | null>(null), [blocks, setBlocks] = useState<BlockT[]>([]), [people, setPeople] = useState<UserPresence[]>([]);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentBlockId, setCommentBlockId] = useState<string | null>(null);
+  const [deepLinkComment, setDeepLinkComment] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ id: string; q: string; i: number } | null>(null), [note, setNote] = useState('');
   const [live, setLive] = useState<'Offline' | 'Joining...' | 'Live'>('Offline');
   const [loadError, setLoadError] = useState(''), [loadAttempt, retryLoad] = useState(0);
@@ -265,6 +270,29 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket }: EditorProps) {
     selection?.addRange(range);
   }, [blocks, drafts, adding]);
 
+  useEffect(() => {
+    const syncDeepLink = () => {
+      const link = readCommentDeepLink();
+      if (!link.blockId && !link.commentId) return;
+      setCommentsOpen(true);
+      if (link.blockId) setCommentBlockId(link.blockId);
+      if (link.commentId) setDeepLinkComment(link.commentId);
+    };
+    syncDeepLink();
+    addEventListener('hashchange', syncDeepLink);
+    return () => removeEventListener('hashchange', syncDeepLink);
+  }, [pageId]);
+
+  function focusBlock(blockId: string) {
+    setCommentBlockId(blockId);
+    const element = doc.current?.querySelector<HTMLElement>(`[data-b="${CSS.escape(blockId)}"]`);
+    if (!element) return;
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    element.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
+    element.classList.add('block-flash');
+    setTimeout(() => element.classList.remove('block-flash'), 1500);
+  }
+
   const add = async (after: string | null, type: BlockT['type'] = 'paragraph') => {
     if (ro || adding || composing.current) return;
     const from = document.activeElement;
@@ -383,8 +411,15 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket }: EditorProps) {
       <span className="saved" aria-live="polite">{composingBlock && !hasDrafts ? 'Unsaved block changes' : blockSaveStatus(drafts)}</span>
       <span className="presence"><span className={live === 'Live' ? 'live' : 'off'}>{live}</span>
         {people.map(p => <span key={p.userId} className="av" style={{ borderColor: p.color }} role="img" aria-label={p.name + (p.userId === user.id ? ' (you)' : '')} title={p.name}>{p.name[0]}</span>)}</span>
+      <button type="button" className="btn ghost comment-toggle" aria-expanded={commentsOpen} aria-controls="comments-panel"
+        onClick={() => setCommentsOpen(open => !open)}>
+        {commentsOpen ? 'Hide comments' : 'Comments'}
+        {!!commentCount && <span className="count-badge">{commentCount}</span>}
+      </button>
       {!ro && <button className="btn ghost" disabled={unsaved} onClick={trash}>Move to trash</button>}
     </header>
+    <div className={`editor-with-panel${commentsOpen ? ' comments-open' : ''}`}>
+      <div className="editor-main">
     <article className="doc" ref={doc}>
       <input className="title" value={page.title} readOnly={ro} aria-label="Page title" onChange={e => setPage({ ...page, title: e.target.value })} onBlur={saveTitle} />
       {loadError && <><p className="err" role="alert">Could not refresh this page. {loadError}</p><button className="btn ghost" onClick={retry}>Retry page</button></>}
@@ -400,6 +435,12 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket }: EditorProps) {
         const activeOption = choices[menu?.i]?.[0];
         n = b.type === 'numbered_list' ? n + 1 : 0;
         return (<div key={b.id} className="row">
+          <button type="button" className="comment-pin" aria-label="Open comments for this block" title="Comment on this block"
+            onClick={() => { setCommentBlockId(b.id); setCommentsOpen(true); focusBlock(b.id); }}>
+            <svg className="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+              <path d="M5 5h14v10h-8l-4 4v-4H5z" />
+            </svg>
+          </button>
           <Block b={composingHere ? composingBlock : b} n={n} ro={!editable} composing={composingHere} here={people.filter(p => p.activeBlockId === b.id && p.userId !== user.id)}
             menuOpen={open} activeOption={activeOption && optionId(b.id, activeOption)}
             onInput={(el, event, length) => onInput(b, el, event, length)} onKey={e => onKey(e, b, i)}
@@ -427,5 +468,22 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket }: EditorProps) {
         {displayed.length ? 'Add block' : 'Click here to start writing'}
       </button>}
     </article>
+      </div>
+      {commentsOpen && (
+        <CommentsPanel
+          pageId={pageId}
+          workspace={ws}
+          user={user}
+          socket={socket}
+          canWrite={!ro}
+          activeBlockId={commentBlockId}
+          onActiveBlockChange={setCommentBlockId}
+          onClose={() => setCommentsOpen(false)}
+          onFocusBlock={focusBlock}
+          initialCommentId={deepLinkComment}
+          onMetaChange={(meta) => onCommentCountChange?.(pageId, meta.unresolvedThreads)}
+        />
+      )}
+    </div>
   </>);
 }

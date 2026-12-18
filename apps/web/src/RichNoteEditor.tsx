@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import type { Block, BlockOperationType, BlockType, Page, PageBlockBatchResult, ServerPermissionRevoked, UserPresence } from '@conote/contracts';
 import { baseKeymap, chainCommands, createParagraphNear, liftEmptyBlock, newlineInCode, selectAll, splitBlockAs, toggleMark } from 'prosemirror-commands';
 import { history, redo, undo } from 'prosemirror-history';
@@ -8,6 +8,7 @@ import { EditorState, TextSelection, type Command } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import 'prosemirror-view/style/prosemirror.css';
 import { api } from './api';
+import CommentsPanel, { readCommentDeepLink } from './CommentsPanel';
 import type { EditorProps } from './Editor';
 import NoteFormatting from './NoteFormatting';
 import type { SavedNoteBlock } from './noteChanges';
@@ -151,7 +152,7 @@ function applySnapshot(view: EditorView, doc: PMNode, resetHistory: boolean) {
   if (tr.docChanged) view.dispatch(tr);
 }
 
-function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unavailable }: EditorProps & {
+function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unavailable, commentCount, onCommentCountChange }: EditorProps & {
   page: Page; initial: SavedNoteBlock[]; unavailable: (message: string) => void;
 }) {
   const [title, setTitle] = useState(page.title);
@@ -163,6 +164,10 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
   const [view, setView] = useState<EditorView | null>(null);
   const [revision, redraw] = useState(0);
   const [choice, setChoice] = useState(0);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentBlockId, setCommentBlockId] = useState<string | null>(null);
+  const [deepLinkComment, setDeepLinkComment] = useState<string | null>(null);
+  const [hoverComment, setHoverComment] = useState<{ id: string; top: number; left: number } | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const dismissed = useRef<string>();
   const selectedChoice = useRef(0);
@@ -308,6 +313,46 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
     syncCheckboxes(view);
   }, [view, ro]);
 
+  useEffect(() => {
+    const syncDeepLink = () => {
+      const link = readCommentDeepLink();
+      if (!link.blockId && !link.commentId) return;
+      setCommentsOpen(true);
+      if (link.blockId) setCommentBlockId(link.blockId);
+      if (link.commentId) setDeepLinkComment(link.commentId);
+    };
+    syncDeepLink();
+    addEventListener('hashchange', syncDeepLink);
+    return () => removeEventListener('hashchange', syncDeepLink);
+  }, [pageId]);
+
+  function focusBlock(blockId: string) {
+    setCommentBlockId(blockId);
+    const element = host.current?.querySelector<HTMLElement>(`[data-b="${CSS.escape(blockId)}"]`);
+    if (!element) return;
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    element.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
+    element.classList.add('block-flash');
+    setTimeout(() => element.classList.remove('block-flash'), 1500);
+  }
+
+  function handleSurfaceMove(event: ReactMouseEvent<HTMLDivElement>) {
+    const target = (event.target as HTMLElement).closest?.('[data-b]') as HTMLElement | null;
+    const id = target?.dataset.b;
+    if (!id || !target || !host.current?.contains(target)) {
+      setHoverComment((current) => (current ? null : current));
+      return;
+    }
+    const rect = target.getBoundingClientRect();
+    const left = Math.max(8, rect.left - 38);
+    const top = rect.top + 2;
+    setHoverComment((current) =>
+      current && current.id === id && Math.abs(current.left - left) < 1 && Math.abs(current.top - top) < 1
+        ? current
+        : { id, left, top }
+    );
+  }
+
   async function saveTitle() {
     if (ro || !title.trim()) return;
     try { await api.patch(`/pages/${pageId}`, { title: title.trim() }); }
@@ -326,10 +371,17 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
       <span className="presence"><span className={live === 'Live' ? 'live' : 'off'}>{live}</span>
         {people.map(person => <span key={person.userId} className="av" style={{ borderColor: person.color }} role="img" aria-label={person.name + (person.userId === user.id ? ' (you)' : '')} title={person.name}>{person.name[0]}</span>)}
       </span>
+      <button type="button" className="btn ghost comment-toggle" aria-expanded={commentsOpen} aria-controls="comments-panel"
+        onClick={() => setCommentsOpen(open => !open)}>
+        {commentsOpen ? 'Hide comments' : 'Comments'}
+        {!!commentCount && <span className="count-badge">{commentCount}</span>}
+      </button>
       {!ro && <button className="btn ghost" disabled={phase.phase !== 'saved'} onClick={() => {
         if (!dirty.current) void api.del(`/pages/${pageId}`).then(() => go('/')).catch(error => setStatusError(error.message));
       }}>Move to trash</button>}
     </header>
+    <div className={`editor-with-panel${commentsOpen ? ' comments-open' : ''}`}>
+      <div className="editor-main">
     <article className="doc rich-note">
       <input className="title" value={title} readOnly={ro} aria-label="Page title" onChange={event => setTitle(event.target.value)} onBlur={saveTitle} />
       {statusError && <p className="err" role="alert">{statusError}</p>}
@@ -353,7 +405,9 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
         </select></label>
       </div>}
       {!ro && <p className="sr-only" id="note-keyboard-help">Use Shift+Enter for a line break and Control or Command+Enter to add a block. Use Shift+F10 to open formatting.</p>}
-      <div className="note-surface" ref={host} />
+      <div className="note-surface-frame" onMouseMove={handleSurfaceMove} onMouseLeave={() => setHoverComment(null)}>
+        <div className="note-surface" ref={host} />
+      </div>
       {suggested && (suggested.length ? <div className="note-block-suggestions" role="group" aria-label="Block suggestions">{suggested.map(([type, label], index) => (
         <button className={index === choice ? 'on' : undefined} key={type} type="button" onMouseDown={event => event.preventDefault()}
           onClick={() => { if (activeView && slashQuery(activeView)?.text === query.text) turnInto(activeView, type, true); }}>{label}</button>
@@ -367,6 +421,41 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
         activeView.focus();
       }}>Add block</button>}
     </article>
+      </div>
+      {commentsOpen && (
+        <CommentsPanel
+          pageId={pageId}
+          workspace={ws}
+          user={user}
+          socket={socket}
+          canWrite={!ro}
+          activeBlockId={commentBlockId}
+          onActiveBlockChange={setCommentBlockId}
+          onClose={() => setCommentsOpen(false)}
+          onFocusBlock={focusBlock}
+          initialCommentId={deepLinkComment}
+          onMetaChange={(meta) => onCommentCountChange?.(pageId, meta.unresolvedThreads)}
+        />
+      )}
+    </div>
+    {hoverComment && (
+      <button
+        type="button"
+        className="comment-hover-button"
+        style={{ left: hoverComment.left, top: hoverComment.top }}
+        aria-label="Open comments for this block"
+        title="Comment on this block"
+        onClick={() => {
+          setCommentBlockId(hoverComment.id);
+          setCommentsOpen(true);
+          focusBlock(hoverComment.id);
+        }}
+      >
+        <svg className="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+          <path d="M5 5h14v10h-8l-4 4v-4H5z" />
+        </svg>
+      </button>
+    )}
   </>;
 }
 

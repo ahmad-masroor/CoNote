@@ -126,23 +126,28 @@ function SignedOutView({ onAuth }: { onAuth: (user: UserSummary) => void }) {
   return matchRoute(path).name === 'publicShare' ? <PublicSharePreview /> : <Auth onAuth={onAuth} />;
 }
 
-function PageNode({ n, depth, active, closed, toggle, add, follow }: {
+function PageNode({ n, depth, active, closed, toggle, add, follow, commentCounts }: {
   n: PageTreeNode; depth: number; active: string | null; closed: Set<string>;
   toggle: (id: string) => void; add?: (id: string) => void; follow: FollowLink;
+  commentCounts: Record<string, number>;
 }) {
   const children = n.children ?? [];
   const expanded = !closed.has(n.id);
   const branchId = `branch-${n.id}`;
+  const openComments = commentCounts[n.id] ?? 0;
   return <li>
     <div className={`node ${active === n.id ? 'on' : ''}`} style={{ paddingInlineStart: Math.min(depth, 4) * 8 }}>
       {children.length > 0 ? <button className="icon-button disclosure" aria-expanded={expanded} aria-controls={branchId}
         aria-label={`${expanded ? 'Collapse' : 'Expand'} ${n.title}`} onClick={() => toggle(n.id)}><Icon name="chevron" /></button>
         : <span className="node-glyph"><Icon name="page" /></span>}
-      <a href={`#/p/${n.id}`} onClick={follow} aria-current={active === n.id ? 'page' : undefined}>{n.title}</a>
+      <a href={`#/p/${n.id}`} onClick={follow} aria-current={active === n.id ? 'page' : undefined}>
+        {n.title}
+        {openComments > 0 && <span className="count-badge sidebar-comment-badge" title={`${openComments} open comment ${openComments === 1 ? 'thread' : 'threads'}`}>{openComments}<span className="sr-only"> open comment threads</span></span>}
+      </a>
       {add && <button className="icon-button node-add" title="Add subpage" aria-label={`Add subpage to ${n.title}`} onClick={() => add(n.id)}><Icon name="plus" /></button>}
     </div>
     {children.length > 0 && <ul id={branchId} hidden={!expanded}>
-      {expanded && children.map(child => <PageNode key={child.id} n={child} depth={depth + 1} {...{ active, closed, toggle, add, follow }} />)}
+      {expanded && children.map(child => <PageNode key={child.id} n={child} depth={depth + 1} {...{ active, closed, toggle, add, follow, commentCounts }} />)}
     </ul>}
   </li>;
 }
@@ -269,6 +274,7 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
   const [pageScope, setPageScope] = useState<{ pageId: string; workspaceId?: string; title?: string; error?: string } | null>(null);
   const [pageAttempt, retryPage] = useState(0);
   const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
   const notify = useToast();
   const [narrow, setNarrow] = useState(() => matchMedia(NARROW_VIEW).matches);
   const [collapsed, setCollapsed] = useState(false);
@@ -354,6 +360,20 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
   }, [pageId, pageAttempt, hasWorkspaces]);
 
   useEffect(() => {
+    if (!workspaceId) {
+      setCommentCounts({});
+      return;
+    }
+    let alive = true;
+    setCommentCounts({});
+    api.get<Record<string, number>>(`/workspaces/${workspaceId}/comments/unresolved-counts`).then(
+      counts => { if (alive) setCommentCounts(counts ?? {}); },
+      () => { if (alive) setCommentCounts({}); }
+    );
+    return () => { alive = false; };
+  }, [workspaceId]);
+
+  useEffect(() => {
     if (!workspaceId || !socket) return;
     let alive = true, request = 0;
     const load = async () => {
@@ -369,6 +389,10 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
       if (alive && !error && result?.ok) void load();
     });
     const refreshTree = (event: { workspaceId: string }) => { if (event.workspaceId === workspaceId) void load(); };
+    const updateCommentCounts = (event: { workspaceId: string; pageId: string; unresolvedThreads: number }) => {
+      if (event.workspaceId !== workspaceId) return;
+      setCommentCounts(map => ({ ...map, [event.pageId]: event.unresolvedThreads }));
+    };
     const revoke = (event: ServerPermissionRevoked) => {
       if (event.workspaceId !== workspaceId || event.reason === 'PAGE_DELETED') return;
       if (event.reason === 'REMOVED_FROM_WORKSPACE') setWorkspaces(list => list.filter(item => item.id !== workspaceId));
@@ -380,6 +404,7 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
     setClosed(new Set());
     socket.on('connect', join);
     socket.on('server:permission_revoked', revoke);
+    socket.on('server:comment_counts_updated', updateCommentCounts);
     events.forEach(event => socket.on(event, refreshTree));
     if (socket.connected) join();
     void load();
@@ -388,6 +413,7 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
       treeLoader.current = null;
       socket.off('connect', join);
       socket.off('server:permission_revoked', revoke);
+      socket.off('server:comment_counts_updated', updateCommentCounts);
       events.forEach(event => socket.off(event, refreshTree));
       if (socket.connected) socket.emit('client:leave_workspace', { workspaceId });
     };
@@ -425,6 +451,9 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
     } catch (error) { if (loader === treeLoader.current) notify(error.message, { tone: 'error' }); }
   };
   const reloadWorkspaces = () => retryWorkspaces(n => n + 1);
+  const setPageCommentCount = (targetPageId: string, count: number) => {
+    setCommentCounts(map => (map[targetPageId] === count ? map : { ...map, [targetPageId]: count }));
+  };
   const dismiss = () => setOverlay(null);
   const follow: FollowLink = event => {
     if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.currentTarget.hash === (location.hash || '#/')) dismiss();
@@ -459,7 +488,7 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
     <nav className="page-nav" aria-labelledby="page-nav-heading">
       <div className="sec"><h2 id="page-nav-heading">Pages</h2>{canEdit && <button className="icon-button" onClick={() => newPage(null)} title="Add page" aria-label="Add page"><Icon name="plus" /></button>}</div>
       <div className="tree">
-        {tree.length > 0 && <ul>{tree.map(n => <PageNode key={n.id} n={n} depth={0} active={pageId} {...{ closed, toggle, follow }} add={canEdit ? newPage : undefined} />)}</ul>}
+        {tree.length > 0 && <ul>{tree.map(n => <PageNode key={n.id} n={n} depth={0} active={pageId} {...{ closed, toggle, follow, commentCounts }} add={canEdit ? newPage : undefined} />)}</ul>}
         {ws && !tree.length && <p className="tree-status" role="status">{currentTree?.pages ? 'No pages yet.' : currentTree?.error ? 'Could not load pages.' : 'Loading pages...'}</p>}
         {currentTree?.error && <button className="link" onClick={() => { void treeLoader.current?.(); }}>Retry pages</button>}
       </div>
@@ -484,7 +513,7 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
             ? <><p role="alert">Could not load your workspaces. {workspaceError}</p><button className="btn dark" onClick={reloadWorkspaces}>Retry workspaces</button></>
             : <Skeleton label="Loading workspace..." lines={3} />}</div>
             : pageId ? linkedPage?.workspaceId === ws.id
-              ? <Editor key={`${ws.id}:${pageId}`} pageId={pageId} ws={ws} user={user} go={go} dirty={dirty} socket={socket} />
+              ? <Editor key={`${ws.id}:${pageId}`} pageId={pageId} ws={ws} user={user} go={go} dirty={dirty} socket={socket} commentCount={commentCounts[pageId] ?? 0} onCommentCountChange={setPageCommentCount} />
               : <div className="doc">{linkedPage
                 ? <><p role="alert">{linkedPage.error || 'This page is no longer available in your workspaces.'}</p><button className="btn ghost" onClick={() => retryPage(n => n + 1)}>Retry page</button></>
                 : <Skeleton label="Opening page..." lines={4} />}</div>
