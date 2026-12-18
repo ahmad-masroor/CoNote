@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type {
-  EmptyTrashResult,
+  Database, EmptyTrashResult,
   PaginationMeta,
   PermanentDeletePageResult,
   TrashPageItem,
@@ -32,6 +32,7 @@ export default function TrashPage({
   socket: Socket;
 }) {
   const notify = useToast();
+  const [databases,setDatabases] = useState<Database[]>([]);
   const [items, setItems] = useState<TrashPageItem[] | null>(null);
   const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [page, setPage] = useState(1);
@@ -57,6 +58,7 @@ export default function TrashPage({
     setLoading(true);
     setError('');
     try {
+      setDatabases(await api.get<Database[]>('/workspaces/'+workspace.id+'/databases?trash=true'));
       const search = query ? `&q=${encodeURIComponent(query)}` : '';
       const response = await api.getWithMeta<TrashPageItem[], PaginationMeta>(
         `/workspaces/${workspace.id}/trash?page=${page}&limit=20${search}`
@@ -87,6 +89,7 @@ export default function TrashPage({
       void load();
     };
     socket.on('server:trash_updated', refresh);
+
     socket.on('server:page_restored', refresh);
     socket.on('server:page_deleted', refresh);
     socket.on('connect', onConnect);
@@ -166,9 +169,13 @@ export default function TrashPage({
       <h1 className="display">Trash</h1>
       <p className="lede">
         Deleted pages stay here for 30 days before automatic removal. Restore them, or permanently
-        delete individual pages. Databases join trash in a later phase.
+        delete individual pages.
       </p>
 
+      {databases.filter(db => db.name.toLowerCase().includes(query.toLowerCase())).map(db =>
+        <div className="db-tools" key={db.id}>Database · {db.name}
+          {canRestore && <button className="btn ghost" onClick={() => api.post('/databases/'+db.id+'/restore').then(load).catch(e => notify(e.message))}>Restore</button>}
+        </div>)}
       <div className="trash-controls">
         <label className="trash-search">
           Search trash

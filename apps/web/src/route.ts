@@ -2,6 +2,7 @@ export type RouteName =
   | 'overview'
   | 'page'
   | 'database'
+  | 'databaseRow'
   | 'databaseView'
   | 'import'
   | 'members'
@@ -31,6 +32,7 @@ interface RouteSpec {
 export const ROUTE_TABLE: readonly RouteSpec[] = [
   { name: 'overview', pattern: '/', title: 'Overview' },
   { name: 'page', pattern: '/p/:id', title: 'Note' },
+  { name: 'databaseRow', pattern: '/db/:id/r/:rowId', title: 'Row' },
   { name: 'databaseView', pattern: '/db/:id/v/:viewId', title: 'Database view' },
   { name: 'database', pattern: '/db/:id', title: 'Database' },
   { name: 'import', pattern: '/import', title: 'Chat import' },

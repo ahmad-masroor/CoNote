@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type MutableRefObject } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type MutableRefObject } from 'react';
 import { api, refresh, setSession, onAuthLost, connectSocket, closeSocket } from './api';
-import type { Notification, Page, PageTreeNode, SearchResultItem, ServerPermissionRevoked, UserSummary, Workspace } from '@conote/contracts';
+import type { Database, Notification, Page, PageTreeNode, SearchResultItem, ServerPermissionRevoked, UserSummary, Workspace } from '@conote/contracts';
 import type { Socket } from 'socket.io-client';
 import Editor from './Editor';
+import './database.css';
 import Members from './Members';
 import { EmptyState, ErrorBoundary, Skeleton, ToastProvider, useToast } from './appShell';
 import { NotificationsBell, NotificationsPage, useNotifications } from './Notifications';
@@ -11,6 +12,7 @@ import TrashPage from './TrashPage';
 import { matchRoute, type RouteMatch } from './route';
 import { Dialog, Icon } from './workspaceUI';
 
+const DatabasePage = lazy(() => import('./DatabasePage'));
 const go = p => { location.hash = p; };
 const ago = d => { const m = Math.round((Date.now() - new Date(d).getTime()) / 6e4); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
 type Flat = PageTreeNode & { trail: string[] };
@@ -288,6 +290,38 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
   const canEdit = !!ws?.role && ws.role !== 'guest' && !ws.isArchived;
   const pageId = route.name === 'page' ? route.params.id : null;
   const linkedPage = pageScope?.pageId === pageId ? pageScope : null;
+  const [databases,setDatabases] = useState<Database[]>([]);
+  useEffect(() => {
+    if (!workspaceId || !socket) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const load = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        api.get<Database[]>('/workspaces/'+workspaceId+'/databases')
+          .then(list => { if (alive) setDatabases(list); })
+          .catch(error => { if (alive) notify(error.message, { tone:'error' }); });
+      }, 150);
+    };
+    load();
+    socket.on('connect',load);
+    socket.on('server:database_updated',load);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      socket.off('connect',load);
+      socket.off('server:database_updated',load);
+    };
+  }, [workspaceId,socket]);
+  async function newDatabase() {
+    const name = prompt('Database name');
+    if (!name || !canEdit) return;
+    try {
+      const db = await api.post<Database>('/workspaces/'+workspaceId+'/databases',{name});
+      setDatabases(list => [...list.filter(d => d.id !== db.id),db]);
+      go('/db/'+db.id);
+    } catch (error) { notify(error.message, { tone:'error' }); }
+  }
   const currentTree = treeView?.workspaceId === workspaceId ? treeView : null;
   const tree = currentTree?.pages ?? [];
   const hasWorkspaces = workspaces !== null;
@@ -507,6 +541,8 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
     <nav className="page-nav" aria-labelledby="page-nav-heading">
       <div className="sec"><h2 id="page-nav-heading">Pages</h2>{canEdit && <button className="icon-button" onClick={() => newPage(null)} title="Add page" aria-label="Add page"><Icon name="plus" /></button>}</div>
       <div className="tree">
+        <div className="sec"><h2>Databases</h2>{canEdit && <button className="icon-button" onClick={newDatabase} aria-label="New database"><Icon name="plus" /></button>}</div>
+        {databases.filter(db => db.workspaceId === workspaceId).map(db => <a className="db-nav" key={db.id} href={'#/db/'+db.id} aria-current={route.params.id === db.id ? 'page' : undefined} onClick={follow}>▦ {db.name}</a>)}
         {tree.length > 0 && <ul>{tree.map(n => <PageNode key={n.id} n={n} depth={0} active={pageId} {...{ closed, toggle, follow, commentCounts }} add={canEdit ? newPage : undefined} />)}</ul>}
         {ws && !tree.length && <p className="tree-status" role="status">{currentTree?.pages ? 'No pages yet.' : currentTree?.error ? 'Could not load pages.' : 'Loading pages...'}</p>}
         {currentTree?.error && <button className="link" onClick={() => { void treeLoader.current?.(); }}>Retry pages</button>}
@@ -544,7 +580,11 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
               : <Import tree={tree} />)
             : route.name === 'notifications' ? <NotificationsPage controller={notifications} onOpen={openNotification} />
             : route.name === 'trash' ? <TrashPage workspace={ws} socket={socket} />
-            : route.name === 'database' || route.name === 'databaseView' ? <PendingView route={route} />
+            : route.name === 'database' || route.name === 'databaseView' || route.name === 'databaseRow'
+              ? <Suspense fallback={<Skeleton label="Loading database" lines={3} />}>
+                <DatabasePage key={ws.id+route.path} id={route.params.id} viewId={route.params.viewId} rowId={route.params.rowId}
+                  {...{ws,user,dirty,socket,go}} />
+              </Suspense>
             : route.name === 'settings' ? <PendingView route={route} />
             : route.name === 'notFound' ? <NotFound path={route.path} />
             : !currentTree?.pages ? <LoadingPages treeView={currentTree} />
