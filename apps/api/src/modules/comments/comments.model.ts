@@ -12,6 +12,8 @@ export interface CommentDocument extends Document<Types.ObjectId> {
   content: string;
   isResolved: boolean;
   resolvedBy: Types.ObjectId | null;
+  parentId: string | null;
+  mentions: string[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -51,6 +53,14 @@ const commentSchema = new Schema<CommentDocument>(
       type: Schema.Types.ObjectId,
       ref: 'User',
       default: null
+    },
+    parentId: {
+      type: String,
+      default: null
+    },
+    mentions: {
+      type: [String],
+      default: []
     }
   },
   {
@@ -61,6 +71,7 @@ const commentSchema = new Schema<CommentDocument>(
 
 commentSchema.index({ blockId: 1, createdAt: 1 });
 commentSchema.index({ pageId: 1, isResolved: 1 });
+commentSchema.index({ pageId: 1, parentId: 1, isResolved: 1 });
 commentSchema.index({ workspaceId: 1, blockId: 1 });
 
 export const CommentModel =
@@ -76,6 +87,8 @@ export interface CommentLean {
   content: string;
   isResolved: boolean;
   resolvedBy?: Types.ObjectId | string | null;
+  parentId?: string | null;
+  mentions?: string[];
   createdAt: Date | string;
   updatedAt: Date | string;
 }
@@ -95,6 +108,8 @@ export function toCommentDto(doc: CommentLean, author?: UserSummary): CommentDto
     content: doc.content,
     isResolved: doc.isResolved,
     resolvedBy: doc.resolvedBy ? String(doc.resolvedBy) : null,
+    parentId: doc.parentId ? String(doc.parentId) : null,
+    mentions: Array.isArray(doc.mentions) ? doc.mentions.map(String) : [],
     createdAt: toIso(doc.createdAt),
     updatedAt: toIso(doc.updatedAt)
   };

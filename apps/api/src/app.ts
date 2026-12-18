@@ -6,7 +6,12 @@ import morgan from 'morgan';
 import { config, parseAllowedOrigins } from './config/index.js';
 import { authRouter } from './modules/auth/auth.router.js';
 import { blocksRouter, pageBlocksRouter } from './modules/blocks/blocks.router.js';
-import { blockCommentsRouter, commentsRouter } from './modules/comments/comments.router.js';
+import {
+  blockCommentsRouter,
+  commentsRouter,
+  pageCommentsRouter,
+  workspaceCommentsRouter
+} from './modules/comments/comments.router.js';
 import { databasesRouter, workspaceDatabasesRouter } from './modules/databases/databases.router.js';
 import { healthRouter, readinessHandler } from './modules/health/health.router.js';
 import { pageExportsRouter } from './modules/exports/exports.router.js';
@@ -87,10 +92,12 @@ export function createApp(): Application {
   apiV1Router.use('/workspaces', workspacePagesRouter);
   apiV1Router.use('/workspaces', workspaceDatabasesRouter);
   apiV1Router.use('/workspaces', workspaceSearchRouter);
+  apiV1Router.use('/workspaces', workspaceCommentsRouter);
   apiV1Router.use('/workspaces', workspacesRouter);
   // Mount per-route-auth page subrouters before pagesRouter so requireAuth runs once per /pages* request.
   apiV1Router.use('/pages', pageYjsRouter);
   apiV1Router.use('/pages', pageBlocksRouter);
+  apiV1Router.use('/pages', pageCommentsRouter);
   apiV1Router.use('/pages', pageShareLinksRouter);
   apiV1Router.use('/pages', pageVersionsRouter);
   apiV1Router.use('/pages', pageImportsRouter);

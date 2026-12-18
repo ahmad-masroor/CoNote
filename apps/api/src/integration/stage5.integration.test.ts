@@ -186,7 +186,10 @@ describe('Real-MongoDB Stage 5 End-to-End Integration Suite', () => {
     const commentRes = await request(app)
       .post(`/api/v1/blocks/${blockId}/comments`)
       .set('Authorization', `Bearer ${owner.token}`)
-      .send({ content: 'Hey @Member Beta please double check this.' });
+      .send({
+        content: 'Hey @Member Beta please double check this.',
+        mentions: [member.user.id]
+      });
     expect(commentRes.status).toBe(201);
     const commentId = commentRes.body.data.id as string;
 
@@ -239,6 +242,133 @@ describe('Real-MongoDB Stage 5 End-to-End Integration Suite', () => {
       .delete(`/api/v1/comments/${commentId}`)
       .set('Authorization', `Bearer ${owner.token}`);
     expect(delComment.status).toBe(200);
+  });
+
+  it('threads replies one level deep, dedupes notifications, validates structured mentions, and exposes page counts', async () => {
+    const { owner, member, guest, workspaceId, pageId } = await setupWorkspaceFixture();
+    const outsider = await registerUser('s5.comment-outsider@example.com', 'Outsider Comment');
+
+    const blockRes = await request(app)
+      .post(`/api/v1/pages/${pageId}/blocks`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ type: 'paragraph', content: 'Thread target block' });
+    const blockId = blockRes.body.data.id as string;
+
+    // Invalid mention IDs and non-member users are rejected.
+    const outsiderMention = await request(app)
+      .post(`/api/v1/blocks/${blockId}/comments`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ content: 'Nope', mentions: [outsider.user.id] });
+    expect(outsiderMention.status).toBe(400);
+    expect(outsiderMention.body.error.code).toBe('INVALID_MENTIONS');
+
+    const malformedMention = await request(app)
+      .post(`/api/v1/blocks/${blockId}/comments`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ content: 'Nope', mentions: ['not-an-object-id'] });
+    expect(malformedMention.status).toBe(400);
+
+    // Guest still cannot comment or reply.
+    const guestReply = await request(app)
+      .post(`/api/v1/blocks/${blockId}/comments`)
+      .set('Authorization', `Bearer ${guest.token}`)
+      .send({ content: 'Guest reply' });
+    expect(guestReply.status).toBe(403);
+
+    // Root comment mentions member; owner is the block author so no self-notification.
+    const rootRes = await request(app)
+      .post(`/api/v1/blocks/${blockId}/comments`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ content: 'Thread root', mentions: [member.user.id] });
+    expect(rootRes.status).toBe(201);
+    const rootId = rootRes.body.data.id as string;
+    expect(rootRes.body.data.parentId).toBeNull();
+    expect(rootRes.body.data.mentions).toEqual([member.user.id]);
+
+    // Member replies to root -> root author/block author gets exactly one notification.
+    const reply1Res = await request(app)
+      .post(`/api/v1/blocks/${blockId}/comments`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .send({ content: 'First reply', parentId: rootId });
+    expect(reply1Res.status).toBe(201);
+    const reply1Id = reply1Res.body.data.id as string;
+    expect(reply1Res.body.data.parentId).toBe(rootId);
+
+    const ownerNotificationsAfterReply1 = await request(app)
+      .get('/api/v1/notifications?unreadOnly=true')
+      .set('Authorization', `Bearer ${owner.token}`);
+    const ownerCommentNotifications = ownerNotificationsAfterReply1.body.data.filter(
+      (n: { type: string }) => n.type === 'comment'
+    );
+    expect(ownerCommentNotifications).toHaveLength(1);
+    expect(ownerCommentNotifications[0].blockId).toBe(blockId);
+    expect(ownerCommentNotifications[0].commentId).toBe(reply1Id);
+
+    // Owner replies to the reply: it attaches to the thread root and notifies member.
+    const reply2Res = await request(app)
+      .post(`/api/v1/blocks/${blockId}/comments`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ content: 'Reply to reply', parentId: reply1Id });
+    expect(reply2Res.status).toBe(201);
+    expect(reply2Res.body.data.parentId).toBe(rootId);
+
+    // Member mentions owner in a reply: owner gets a mention, not a duplicate comment notification.
+    const reply3Res = await request(app)
+      .post(`/api/v1/blocks/${blockId}/comments`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .send({ content: 'Mentioning owner', parentId: rootId, mentions: [owner.user.id] });
+    expect(reply3Res.status).toBe(201);
+
+    const ownerNotificationsAfterReply3 = await request(app)
+      .get('/api/v1/notifications?unreadOnly=true')
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(
+      ownerNotificationsAfterReply3.body.data.filter((n: { type: string }) => n.type === 'mention')
+    ).toHaveLength(1);
+    expect(
+      ownerNotificationsAfterReply3.body.data.filter((n: { type: string }) => n.type === 'comment')
+    ).toHaveLength(1);
+
+    // Page comments endpoint returns all threads and unresolved counts.
+    const pageComments = await request(app)
+      .get(`/api/v1/pages/${pageId}/comments`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(pageComments.status).toBe(200);
+    expect(pageComments.body.data).toHaveLength(4);
+    expect(pageComments.body.meta).toEqual({ unresolvedThreads: 1, total: 4 });
+
+    const workspaceCounts = await request(app)
+      .get(`/api/v1/workspaces/${workspaceId}/comments/unresolved-counts`)
+      .set('Authorization', `Bearer ${member.token}`);
+    expect(workspaceCounts.status).toBe(200);
+    expect(workspaceCounts.body.data).toEqual({ [pageId]: 1 });
+
+    // Resolving the root hides the thread when includeResolved=false.
+    const resolveRoot = await request(app)
+      .patch(`/api/v1/comments/${rootId}`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .send({ isResolved: true });
+    expect(resolveRoot.status).toBe(200);
+
+    const unresolvedOnly = await request(app)
+      .get(`/api/v1/pages/${pageId}/comments?includeResolved=false`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(unresolvedOnly.status).toBe(200);
+    expect(unresolvedOnly.body.data).toHaveLength(0);
+    expect(unresolvedOnly.body.meta).toEqual({ unresolvedThreads: 0, total: 4 });
+
+    // Deleting the root removes its replies as one thread.
+    const deleteRoot = await request(app)
+      .delete(`/api/v1/comments/${rootId}`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(deleteRoot.status).toBe(200);
+
+    const afterDelete = await request(app)
+      .get(`/api/v1/pages/${pageId}/comments`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(afterDelete.status).toBe(200);
+    expect(afterDelete.body.data).toHaveLength(0);
+    expect(afterDelete.body.meta).toEqual({ unresolvedThreads: 0, total: 0 });
   });
 
   it('manages public and private share links, expiration, and revocation', async () => {
