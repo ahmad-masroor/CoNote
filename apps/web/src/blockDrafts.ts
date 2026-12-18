@@ -1,5 +1,10 @@
 import type { Block } from '@conote/contracts';
 
+export function legacyEditable(block:Block) {
+  return ['paragraph','heading_1','heading_2','heading_3','bullet_list','numbered_list','checklist','code_block','quote','divider','callout'].includes(block.type)
+    && !block.properties?.inlineMarks?.length;
+}
+
 type BlockEdits = Partial<Pick<Block, 'type' | 'content' | 'properties'>>;
 
 export type BlockDraft = {
@@ -81,6 +86,7 @@ export function createBlockDrafts(
 
   return {
     edit(block: Block, edits: BlockEdits, delay = 0) {
+      if (!legacyEditable(block)) return;
       const draft = drafts.get(block.id) ?? { base: block, pending: {} };
       update(block.id, { ...draft, pending: { ...draft.pending, ...edits } });
       if (draft.issue) return;
@@ -90,6 +96,7 @@ export function createBlockDrafts(
     },
     flush,
     retry(id: string, latest?: Block) {
+      if (latest && !legacyEditable(latest)) return;
       const draft = drafts.get(id);
       if (draft?.issue !== 'failed' && (draft?.issue !== 'conflict' || latest?.id !== id)) return;
       update(id, { base: latest ?? draft.base, pending: draft.pending });

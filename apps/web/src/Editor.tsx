@@ -6,7 +6,7 @@ import { useToast } from './appShell';
 import CommentsPanel, { readCommentDeepLink } from './CommentsPanel';
 import PageMenu from './PageMenu';
 import VersionHistoryDialog from './VersionHistory';
-import { blockSaveStatus, blockWithDraft, createBlockDrafts, type BlockDraft } from './blockDrafts';
+import { legacyEditable, blockSaveStatus, blockWithDraft, createBlockDrafts, type BlockDraft } from './blockDrafts';
 import { expectedEditorLength, readEditorText } from './editorText';
 import { createPageBlocks } from './pageBlocks';
 import { YjsEditor, type YjsPresenceUser } from './yjs-editor';
@@ -330,6 +330,7 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket, commentCount, onCom
     finally { setAdding(false); }
   };
   const remove = async (block: BlockT, el: HTMLElement, next?: BlockT) => {
+    if (!legacyEditable(block)) return;
     if (drafts.has(block.id)) {
       void saves.flush(block.id);
       setNote('Finish saving or discard the draft before removing this block.');
@@ -458,7 +459,7 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket, commentCount, onCom
         const issue = draft?.issue;
         const latest = issue === 'conflict' ? blocks.find(block => block.id === b.id) : undefined;
         const composingHere = composingBlock?.id === b.id;
-        const editable = !ro && (issue !== 'deleted' || composingHere);
+        const editable = !ro && legacyEditable(b) && (issue !== 'deleted' || composingHere);
         const open = menu?.id === b.id && editable && !composingHere && b.type === 'paragraph';
         const choices = open ? items(menu.q) : [];
         const activeOption = choices[menu?.i]?.[0];
@@ -470,6 +471,7 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket, commentCount, onCom
               <path d="M5 5h14v10h-8l-4 4v-4H5z" />
             </svg>
           </button>
+          {!legacyEditable(b) && <span className="dim">{b.type} · Read-only in the basic editor</span>}
           <Block b={composingHere ? composingBlock : b} n={n} ro={!editable} composing={composingHere} here={people.filter(p => p.activeBlockId === b.id && p.userId !== user.id)}
             menuOpen={open} activeOption={activeOption && optionId(b.id, activeOption)}
             onInput={(el, event, length) => onInput(b, el, event, length)} onKey={e => onKey(e, b, i)}

@@ -10,6 +10,8 @@ import './noteFormatting.css';
 const toggles = [
   { id: 'bold', label: 'Bold', glyph: 'B' },
   { id: 'italic', label: 'Italic', glyph: 'I' },
+  { id: 'strike', label:'Strikethrough', glyph:'S̶' },
+  { id: 'code', label:'Inline code', glyph:'<>' },
   { id: 'underline', label: 'Underline', glyph: 'U' }
 ] as const;
 const fonts = [
@@ -60,10 +62,12 @@ function syncNativeSelection(view: EditorView, rangeOnly = false) {
 
 function selectedFormatting(state: EditorState) {
   const { selection, storedMarks, doc, schema } = state;
-  const counts = { bold: 0, italic: 0, underline: 0 };
+  const counts = { code:0, strike:0, bold: 0, italic: 0, underline: 0 };
+  let hasMarks = false;
   let runs = 0;
   let family: Font | 'mixed' = 'default';
   const inspect = (marks: readonly Mark[]) => {
+    hasMarks ||= marks.length > 0;
     for (const { id } of toggles) if (schema.marks[id].isInSet(marks)) counts[id]++;
     const next = schema.marks.font.isInSet(marks)?.attrs.family ?? 'default';
     family = !runs || family === next ? next : 'mixed';
@@ -81,7 +85,7 @@ function selectedFormatting(state: EditorState) {
   return {
     family,
     canFormat: runs > 0,
-    canClear: family !== 'default' || Object.values(counts).some(Boolean),
+    canClear: hasMarks,
     pressed: (id: Toggle): boolean | 'mixed' => counts[id] === 0 ? false : counts[id] === runs ? true : 'mixed'
   };
 }
@@ -206,7 +210,7 @@ export default function NoteFormatting({ view, revision }: { view: EditorView | 
       const { selection, schema: { marks } } = state;
       if (action === 'undo' || action === 'redo') {
         (action === 'undo' ? undo : redo)(state, view.dispatch, view);
-      } else if (action === 'bold' || action === 'italic' || action === 'underline') {
+      } else if (action === 'strike' || action === 'code' || action === 'bold' || action === 'italic' || action === 'underline') {
         toggleMark(marks[action])(state, view.dispatch, view);
       } else if (toggleMark(marks.font)(state)) {
         const tr = state.tr;

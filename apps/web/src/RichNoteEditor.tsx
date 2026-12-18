@@ -3,7 +3,9 @@ import type { Block, BlockOperationType, BlockType, Page, PageBlockBatchResult, 
 import { baseKeymap, chainCommands, createParagraphNear, liftEmptyBlock, newlineInCode, selectAll, splitBlockAs, toggleMark } from 'prosemirror-commands';
 import { history, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
-import { Fragment, Slice, type Node as PMNode } from 'prosemirror-model';
+import { widgetViews,extras } from './NoteWidgets';
+import { Actions, Suggestions, LinkedFrom, parsePaste, mathDecorations, indent, insertAttachment, prefixes, moveBlock } from './NoteActions';
+import { type Node as PMNode } from 'prosemirror-model';
 import { EditorState, TextSelection, type Command } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import 'prosemirror-view/style/prosemirror.css';
@@ -22,7 +24,7 @@ import './richNote.css';
 const BLOCK_TYPES: [BlockType, string][] = [
   ['paragraph', 'Text'], ['heading_1', 'Heading 1'], ['heading_2', 'Heading 2'], ['heading_3', 'Heading 3'],
   ['bullet_list', 'Bulleted list'], ['numbered_list', 'Numbered list'], ['checklist', 'To-do'],
-  ['code_block', 'Code block'], ['quote', 'Quote'], ['callout', 'Callout'], ['divider', 'Divider']
+  ['code_block', 'Code block'], ['quote', 'Quote'], ['callout', 'Callout'], ['divider', 'Divider'], ...extras.map(([type,label]):[BlockType,string]=>[type,label])
 ];
 const REMOTE = 'conote:remote';
 const { nodes, marks } = noteSchema;
@@ -77,6 +79,12 @@ function turnInto(view: EditorView, type: BlockType, consumeCommand = false) {
   const source = fromNoteDocument(view.state.doc).find(row => row.id === id);
   const content = consumeCommand ? '' : source?.content ?? block.textContent;
   if (type === block.type.name && !consumeCommand) return;
+  if (consumeCommand) {
+    try {
+      const recent = (localStorage.getItem('conote-recent-types') || '').split(',');
+      localStorage.setItem('conote-recent-types',[...new Set([type,...recent])].slice(0,4).join(','));
+    } catch { /* Storage may be disabled. */ }
+  }
   const properties = { ...source?.properties };
   if (consumeCommand || type === 'divider' || type === 'code_block') delete properties.inlineMarks;
   if (type === 'checklist' && !properties.checked) properties.checked = false;
@@ -104,7 +112,27 @@ function slashQuery(view: EditorView) {
 }
 
 function slashMatches(text: string) {
-  return BLOCK_TYPES.filter(([type, label]) => `${type} ${label}`.toLowerCase().includes(text.slice(1).toLowerCase()));
+  let recent:string[]=[];
+  try { recent=(localStorage.getItem('conote-recent-types')||'').split(','); } catch { /* optional preference */ }
+  const rank = (type:string)=>recent.includes(type)?recent.indexOf(type):10;
+  return [...BLOCK_TYPES].sort(([a],[b])=>rank(a)-rank(b)).filter(([type, label]) => `${type} ${label} ${commandInfo(type).detail} ${commandInfo(type).category}`.toLowerCase().includes(text.slice(1).toLowerCase()));
+}
+
+function commandInfo(type:BlockType) {
+  const extra=extras.find(item=>item[0]===type);
+  let category='Writing';
+  if (['checklist','bullet_list','numbered_list','toggle'].includes(type)) category='Lists';
+  if (['image','file','embed','bookmark'].includes(type)) category='Media';
+  if (['table','columns','toc','divider'].includes(type)) category='Layout';
+  if (['page_link','database_view'].includes(type)) category='Workspace';
+  const descriptions = {
+    paragraph:'Plain text', heading_1:'Main heading', heading_2:'Section heading', heading_3:'Subheading',
+    bullet_list:'Unordered items', numbered_list:'Ordered steps', checklist:'Track a task',
+    code_block:'Preformatted text', quote:'Quoted passage', callout:'Emphasize a note', divider:'Horizontal rule'
+  };
+  const icon=extra?.[2]??({bullet_list:'•',numbered_list:'1.',checklist:'☐',heading_1:'H1',heading_2:'H2',heading_3:'H3',code_block:'<>',divider:'—',quote:'“',callout:'!'}[type]??'¶');
+  const detail=extra?.[3]??descriptions[type];
+  return {category,icon,detail};
 }
 
 function applySnapshot(view: EditorView, doc: PMNode, resetHistory: boolean) {
@@ -193,11 +221,48 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
         ...(!readOnly.current && { 'aria-multiline': 'true', 'aria-describedby': 'note-keyboard-help' }),
         'data-empty': state.doc.childCount === 1 && state.doc.firstChild!.type === nodes.paragraph && !state.doc.firstChild!.content.size ? 'true' : 'false'
       }),
-      clipboardTextParser: text => Slice.maxOpen(Fragment.fromArray(text.replace(/\r\n?/g, '\n').split('\n')
-        .map(line => nodes.paragraph.create(null, line ? noteSchema.text(line) : null)))),
+      nodeViews: widgetViews(pageId,ws.id),
+      decorations: state=>mathDecorations(state.doc),
+      clipboardTextParser: parsePaste,
+      handleClick(_view,_pos,event) {
+        const link=(event.target as Element).closest('a');
+        if(!link || !link.getAttribute('href'))return false;
+        if(link.hash.startsWith('#/p/')){go(link.hash.slice(1));return true;}
+        if(event.ctrlKey||event.metaKey){window.open(link.href,'_blank','noopener,noreferrer');return true;}
+        return false;
+      },
+      handlePaste(editor,event) {
+        const file=event.clipboardData?.files[0];
+        if(!editor.editable||!file)return false;
+        void insertAttachment(editor,pageId,file,editor.state.selection.from,setStatusError);
+        return true;
+      },
+      handleDrop(editor,event) {
+        if(!editor.editable)return false;
+        const file=event.dataTransfer?.files[0];
+        if(file){
+          const pos=editor.posAtCoords({left:event.clientX,top:event.clientY})?.pos??editor.state.selection.from;
+          void insertAttachment(editor,pageId,file,pos,setStatusError);
+          return true;
+        }
+        const id=event.dataTransfer?.getData('application/x-conote-block');
+        const target=(event.target as HTMLElement).closest<HTMLElement>('[data-b]');
+        if(!id||!target?.dataset.b)return false;
+        const after=target.classList.contains('note-drop-end');
+        target.classList.remove('note-drop','note-drop-end');
+        moveBlock(editor,id,target.dataset.b,after);
+        return true;
+      },
       clipboardTextSerializer: slice => slice.content.textBetween(0, slice.content.size, '\n'),
       handleKeyDown(editor, event) {
         if (!editor.editable || event.isComposing || editor.composing || event.keyCode === 229) return false;
+        if(event.key==='Tab')return indent(editor,event.shiftKey?-1:1);
+        const { $from,empty }=editor.state.selection;
+        const prefix=$from.parent.textContent;
+        if(event.key===' '&&empty&&$from.parent.type===nodes.paragraph&&$from.parentOffset===prefix.length&&Object.hasOwn(prefixes,prefix)){
+          turnInto(editor,prefixes[prefix],true);
+          return true;
+        }
         const query = slashQuery(editor);
         if (!query || query.id === dismissed.current) return false;
         if (event.key === 'Escape') {
@@ -218,6 +283,18 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
         return true;
       },
       handleDOMEvents: {
+        dragover(editor,event) {
+          if(!event.dataTransfer?.types.includes('application/x-conote-block'))return false;
+          event.preventDefault();
+          editor.dom.querySelector('.note-drop')?.classList.remove('note-drop');
+          editor.dom.querySelector('.note-drop-end')?.classList.remove('note-drop-end');
+          const target=(event.target as HTMLElement).closest('[data-b]');
+          if(target){
+            const rect=target.getBoundingClientRect();
+            target.classList.add(event.clientY>rect.top+rect.height/2?'note-drop-end':'note-drop');
+          }
+          return true;
+        },
         compositionstart(editor) { if (editor.editable) dirty.current = true; return false; },
         compositionend(editor) { if (editor.editable) sync.current?.changed(); return false; },
         change(editor, event) {
@@ -237,6 +314,7 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
         if (!active || (transaction.docChanged && !remote && readOnly.current)) return;
         const before = slashQuery(engine)?.text;
         engine.updateState(engine.state.apply(transaction));
+        if(transaction.docChanged)engine.dom.dispatchEvent(new Event('note-change'));
         const after = slashQuery(engine);
         if (before !== after?.text) { selectedChoice.current = 0; setChoice(0); }
         if (!after) dismissed.current = undefined;
@@ -333,8 +411,8 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
     const syncDeepLink = () => {
       const link = readCommentDeepLink();
       if (!link.blockId && !link.commentId) return;
-      setCommentsOpen(true);
-      if (link.blockId) setCommentBlockId(link.blockId);
+      if (link.commentId) setCommentsOpen(true);
+      if (link.blockId) focusBlock(link.blockId);
       if (link.commentId) setDeepLinkComment(link.commentId);
     };
     syncDeepLink();
@@ -424,6 +502,7 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
       </div>}
       {phase.phase === 'resolving' && <p role="status" className="dim">Checking the saved version...</p>}
       {!ro && <div className="note-tools">
+        {activeView&&<Actions view={activeView} pageId={pageId} comment={id=>{setCommentBlockId(id);setCommentsOpen(true);focusBlock(id)}}/>}
         <NoteFormatting view={activeView} revision={revision} />
         <label className="note-block-type">Block type <select value={current?.type.name ?? 'paragraph'} disabled={!current || activeView?.composing}
           onChange={event => { if (activeView) turnInto(activeView, event.target.value as BlockType); }}>
@@ -431,12 +510,14 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
         </select></label>
       </div>}
       {!ro && <p className="sr-only" id="note-keyboard-help">Use Shift+Enter for a line break and Control or Command+Enter to add a block. Use Shift+F10 to open formatting.</p>}
-      <div className="note-surface-frame" onMouseMove={handleSurfaceMove} onMouseLeave={() => setHoverComment(null)}>
+      <div className="note-surface-frame" onMouseMove={handleSurfaceMove} onMouseLeave={e=>{if(!(e.relatedTarget instanceof Element && e.relatedTarget.closest(".note-handle,.comment-hover-button")))setHoverComment(null)}}>
         <div className="note-surface" ref={host} />
       </div>
+      {activeView&&!ro&&<Suggestions view={activeView} workspaceId={ws.id}/>}
       {suggested && (suggested.length ? <div className="note-block-suggestions" role="group" aria-label="Block suggestions">{suggested.map(([type, label], index) => (
         <button className={index === choice ? 'on' : undefined} key={type} type="button" onMouseDown={event => event.preventDefault()}
-          onClick={() => { if (activeView && slashQuery(activeView)?.text === query.text) turnInto(activeView, type, true); }}>{label}</button>
+          onClick={() => { if (activeView && slashQuery(activeView)?.text === query.text) turnInto(activeView, type, true); }}>{commandInfo(type).icon} {label}
+            <small>{commandInfo(type).category} · {commandInfo(type).detail}</small></button>
       ))}</div> : <p className="dim" role="status">No block types match.</p>)}
       {!ro && activeView && <button type="button" className="btn ghost note-add" onClick={() => {
         const { state } = activeView;
@@ -446,6 +527,7 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
         }
         activeView.focus();
       }}>Add block</button>}
+      <LinkedFrom pageId={pageId}/>
     </article>
       </div>
       {commentsOpen && (
@@ -464,6 +546,13 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
         />
       )}
     </div>
+    {hoverComment&&!ro&&activeView&&<button type="button" className="note-handle" draggable
+      aria-label="Drag block or use Actions to move it" style={{left:Math.max(2,hoverComment.left-27),top:hoverComment.top}}
+      onDragStart={e=>e.dataTransfer.setData('application/x-conote-block',hoverComment.id)}
+      onDragEnd={()=>activeView.dom.querySelector('.note-drop,.note-drop-end')?.classList.remove('note-drop','note-drop-end')}
+      onClick={()=>{activeView.state.doc.forEach((node,pos)=>{
+        if(node.attrs.id===hoverComment.id)activeView.dispatch(activeView.state.tr.setSelection(TextSelection.near(activeView.state.doc.resolve(pos+1))));
+      });focusBlock(hoverComment.id);document.querySelector<HTMLDetailsElement>('.note-actions')?.setAttribute('open','')}}>⠿</button>}
     {hoverComment && (
       <button
         type="button"

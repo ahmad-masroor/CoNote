@@ -34,3 +34,35 @@
 @media (max-width: 53.75em) {
   .note-block-type select, .note-block-suggestions button { min-block-size: 2.75rem; }
 }
+
+.note-widget,.note-actions[open],.note-links{border:1px solid var(--line);border-radius:.6rem;padding:.75rem;background:var(--sheet)}
+.widget-caption{min-height:1.6em;font-style:italic}
+.widget-caption:has(>br:only-child)::before{content:attr(data-placeholder);color:var(--mute);pointer-events:none;float:left;height:0}
+.widget-panel,.note-grid{max-width:100%;overflow:auto}
+.widget-panel :is(button,select,input,textarea),.widget-controls :is(button,input){border:1px solid var(--line);background:var(--paper);padding:.34rem .55rem;border-radius:5px;max-width:100%}
+.widget-controls,.note-columns{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap;margin:.4rem 0}
+.widget-panel button:hover,.widget-controls button:hover{background:var(--paper2)}
+.widget-panel iframe{border:0;width:100%;aspect-ratio:16/9}
+.widget-panel img{display:block;max-width:100%;margin:auto}
+.note-columns{align-items:stretch}
+.note-columns>div{flex:1 1 120px;min-width:0;border-inline-start:2px solid var(--line);padding-inline:.45rem}
+.note-columns textarea{display:block;width:100%}
+.note-grid table{border-collapse:collapse}
+.note-grid :is(th,td){border:1px solid var(--line);padding:.25rem;min-width:130px}
+.note-grid th{background:var(--paper2)}
+.note-grid input{width:100%;border:0;background:transparent}
+.note-links{margin-block:2rem}
+.note-links a,.widget-panel nav button{display:block;margin:.3rem}
+.rich-note a,.note-mention,.rich-note time{color:var(--teal);text-decoration:underline}
+.note-block-suggestions{max-height:17rem;overflow:auto}
+.note-block-suggestions button{display:grid;text-align:left}
+.note-block-suggestions small{color:var(--mute)}
+.note-surface .note-drop{box-shadow:0 -3px var(--teal)}
+.note-handle{position:fixed;z-index:8;cursor:grab;line-height:1.5;color:var(--mute);background:var(--sheet);border:1px solid var(--line);border-radius:4px}
+.math-source{font-size:.7em;color:var(--mute)}
+.note-actions summary,.widget-panel summary{cursor:pointer}
+.note-surface :not(pre)>code{font-family:var(--mono);background:var(--paper2);padding:.1em .25em}
+
+.note-surface .note-drop-end { box-shadow: 0 3px var(--teal); }
+
+.widget-database {padding: .4rem; max-height: 24rem; overflow: auto;}

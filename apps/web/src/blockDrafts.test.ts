@@ -112,3 +112,14 @@ describe('block drafts', () => {
     expect(state.confirmed).not.toHaveBeenCalled();
   });
 });
+
+it('never queues legacy edits to unsupported blocks',()=>{
+ const state=setup();
+ for(const type of ['toggle','table','image','file','bookmark','embed','equation','columns','page_link','toc','database_view'] as const){
+   const block={...first,type,properties:{children:['keep this']}};
+   state.queue.edit(block,{type:'paragraph',content:''});
+   expect(block.properties.children).toEqual(['keep this']);
+ }
+ expect(state.save).not.toHaveBeenCalled();
+ expect(state.drafts.size).toBe(0);
+});

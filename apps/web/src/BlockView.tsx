@@ -4,6 +4,19 @@ import './blockView.css';
 export default function BlockView({ block }: { block: Block }) {
   const text = block.content || (block.type === 'divider' ? '' : '');
   switch (block.type) {
+    case 'table':
+      return <table><caption>{text}</caption><tbody>{block.properties.grid?.map((row,i)=>
+        <tr key={i}>{row.map((v,j)=><td key={j}>{v}</td>)}</tr>)}</tbody></table>;
+    case 'toggle':
+      return <details><summary>{text||'Details'}</summary>{block.properties.children?.map((v,i)=><p key={i}>{v}</p>)}</details>;
+    case 'columns':
+      return <section><p>{text}</p>{block.properties.columns?.map((column,i)=><div key={i}>{column.map((v,j)=><p key={j}>{v}</p>)}</div>)}</section>;
+    case 'image':
+    case 'file':
+      return <p className="bv-block">{text || block.properties.alt || block.properties.fileName || 'Attachment'}</p>;
+    case 'embed':
+    case 'bookmark':
+      return <p className="bv-block">{text} {block.properties.url}</p>;
     case 'heading_1':
       return <h1 className="bv-block bv-h1">{text}</h1>;
     case 'heading_2':

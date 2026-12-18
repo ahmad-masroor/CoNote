@@ -95,3 +95,11 @@ export function connectSocket() {
   return client;
 }
 export function closeSocket() { socket?.disconnect(); socket = null; }
+
+export async function uploadFile(pageId:string,file:File):Promise<import('@conote/contracts').Attachment>{
+  if(file.size>5*1024*1024)throw new Error('Choose a file up to 5 MB.');
+  const response=await rawFetch('/pages/'+pageId+'/files',{
+    method:'POST',body:file,headers:{'Content-Type':'application/octet-stream'}
+  });
+  return (await response.json()).data;
+}
