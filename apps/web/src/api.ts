@@ -30,6 +30,7 @@ export function refresh() {
 const send = (method: string) => <T = any>(path: string, body?: unknown): Promise<T> => call(path, { method, body: body === undefined ? undefined : JSON.stringify(body) }).then(j => j.data);
 export const api = {
   get: <T = any>(p: string): Promise<T> => call(p).then(j => j.data),
+  getWithMeta: <T = any, M = any>(p: string): Promise<{ data: T; meta: M }> => call(p).then(j => ({ data: j.data, meta: j.meta as M })),
   async list<T>(path: string): Promise<T[]> {
     const items: T[] = [];
     const separator = path.includes('?') ? '&' : '?';

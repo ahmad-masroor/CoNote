@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type MutableRefObject } from 'react';
 import { api, refresh, setSession, onAuthLost, connectSocket, closeSocket } from './api';
-import type { Page, PageTreeNode, SearchResultItem, ServerPermissionRevoked, UserSummary, Workspace } from '@conote/contracts';
+import type { Notification, Page, PageTreeNode, SearchResultItem, ServerPermissionRevoked, UserSummary, Workspace } from '@conote/contracts';
 import type { Socket } from 'socket.io-client';
 import Editor from './Editor';
 import Members from './Members';
 import { EmptyState, ErrorBoundary, Skeleton, ToastProvider, useToast } from './appShell';
+import { NotificationsBell, NotificationsPage, useNotifications } from './Notifications';
 import { matchRoute, type RouteMatch } from './route';
 import { Dialog, Icon } from './workspaceUI';
 
@@ -286,6 +287,7 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
   const mainRef = useRef<HTMLElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
   const [socket, setSocket] = useState<Socket | null>(null);
+  const notifications = useNotifications(socket);
   const treeLoader = useRef<(() => Promise<void>) | null>(null);
   const ws = workspaces?.find(workspace => workspace.id === selectedId) ?? workspaces?.find(workspace => !workspace.isArchived) ?? workspaces?.[0];
   const workspaceId = ws?.id;
@@ -454,6 +456,28 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
   const setPageCommentCount = (targetPageId: string, count: number) => {
     setCommentCounts(map => (map[targetPageId] === count ? map : { ...map, [targetPageId]: count }));
   };
+  const openNotification = (notification: Notification) => {
+    void notifications.markRead(notification);
+    if (notification.pageId) {
+      const params = new URLSearchParams();
+      if (notification.blockId) params.set('block', notification.blockId);
+      if (notification.commentId) params.set('comment', notification.commentId);
+      const query = params.toString();
+      go(`/p/${notification.pageId}${query ? `?${query}` : ''}`);
+      return;
+    }
+    if (notification.workspaceId && notification.workspaceId !== workspaceId) {
+      if (!confirmLeave(dirty)) return;
+      dirty.current = false;
+      treeLoader.current = null;
+      setTreeView(null);
+      setPageScope(null);
+      setSelectedId(notification.workspaceId);
+      go('/');
+      return;
+    }
+    go('/');
+  };
   const dismiss = () => setOverlay(null);
   const follow: FollowLink = event => {
     if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.currentTarget.hash === (location.hash || '#/')) dismiss();
@@ -506,6 +530,7 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
           <button className="icon-button" ref={menuRef} aria-controls="workspace-sidebar" aria-expanded={narrow ? drawerOpen : !collapsed}
             aria-label={menuLabel} title={menuLabel} onClick={() => narrow ? setOverlay(drawerOpen ? null : 'navigation') : setCollapsed(value => !value)}><Icon name="panel" /></button>
           <div className="workspace-location"><span>Workspace</span><b>{ws?.name || 'CoNote'}</b></div>
+          <NotificationsBell controller={notifications} onOpen={openNotification} onViewAll={() => go('/notifications')} />
           <button className="icon-button workspace-search" disabled={!ws} aria-label="Search" title="Search" onClick={openSearch} aria-keyshortcuts="Control+K Meta+K"><Icon name="search" /></button>
         </header>
         <main className="main" id="workspace-content" ref={mainRef} tabIndex={-1}>
@@ -522,8 +547,9 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
               ? <LoadingPages treeView={currentTree} />
               : !canEdit ? <p className="dash empty">This workspace is read-only.</p>
               : <Import tree={tree} />)
+            : route.name === 'notifications' ? <NotificationsPage controller={notifications} onOpen={openNotification} />
             : route.name === 'database' || route.name === 'databaseView' ? <PendingView route={route} />
-            : route.name === 'trash' || route.name === 'notifications' || route.name === 'settings' ? <PendingView route={route} />
+            : route.name === 'trash' || route.name === 'settings' ? <PendingView route={route} />
             : route.name === 'notFound' ? <NotFound path={route.path} />
             : !currentTree?.pages ? <LoadingPages treeView={currentTree} />
             : <Dashboard tree={tree} newPage={canEdit ? newPage : undefined} />}
