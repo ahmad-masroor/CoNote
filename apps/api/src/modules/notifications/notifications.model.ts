@@ -10,6 +10,8 @@ export interface NotificationDocument extends Document<Types.ObjectId> {
   actorId: Types.ObjectId;
   pageId: Types.ObjectId | null;
   workspaceId: Types.ObjectId | null;
+  blockId: string | null;
+  commentId: string | null;
   message: string;
   isRead: boolean;
   createdAt: Date;
@@ -43,6 +45,14 @@ const notificationSchema = new Schema<NotificationDocument>(
       ref: 'Workspace',
       default: null
     },
+    blockId: {
+      type: String,
+      default: null
+    },
+    commentId: {
+      type: String,
+      default: null
+    },
     message: {
       type: String,
       required: true,
@@ -73,6 +83,8 @@ export interface NotificationLean {
   actorId: Types.ObjectId | string;
   pageId?: Types.ObjectId | string | null;
   workspaceId?: Types.ObjectId | string | null;
+  blockId?: string | null;
+  commentId?: string | null;
   message: string;
   isRead: boolean;
   createdAt: Date | string;
@@ -91,6 +103,8 @@ export function toNotificationDto(doc: NotificationLean): NotificationDto {
     actorId: String(doc.actorId),
     pageId: doc.pageId ? String(doc.pageId) : null,
     workspaceId: doc.workspaceId ? String(doc.workspaceId) : null,
+    blockId: doc.blockId ?? null,
+    commentId: doc.commentId ?? null,
     message: doc.message,
     isRead: doc.isRead,
     createdAt: toIso(doc.createdAt),

@@ -18,6 +18,8 @@ export interface CreateNotificationInput {
   actorId: string;
   pageId?: string | null;
   workspaceId?: string | null;
+  blockId?: string | null;
+  commentId?: string | null;
   message: string;
 }
 
@@ -45,6 +47,8 @@ export async function createNotification(
     actorId: input.actorId,
     pageId: input.pageId ?? null,
     workspaceId: input.workspaceId ?? null,
+    blockId: input.blockId ?? null,
+    commentId: input.commentId ?? null,
     message: input.message.trim().slice(0, 500),
     isRead: false
   });
