@@ -125,16 +125,19 @@ Atomic unit of content inside a document.
 ---
 
 ### 2.6 `comments`
-Discussion threads attached to a specific block.
+Block-level discussion threads and one-level replies. Root comments have `parentId: null`; replies store the thread root ID in `parentId` (a reply to a reply is attached to the thread root). `mentions` is an explicit list of workspace member user IDs validated server-side; text is not parsed for `@` tokens.
 
 | Field | Type | Constraints | Description |
 | :--- | :--- | :--- | :--- |
 | `_id` | ObjectId | Primary Key | Identifier |
-| `blockId` | String (UUID)| Required | Target block |
+| `blockId` | String (UUID) | Required | Target block |
 | `pageId` | ObjectId | Ref: pages, Required | Owning page |
-| `authorId` | ObjectId | Ref: users, Required | Comment author |
+| `workspaceId` | ObjectId | Ref: workspaces, Required | Tenant isolation scope |
+| `authorId` | ObjectId | Ref: users, Required | Comment/reply author |
 | `content` | String | Required, Max 2000 chars | Comment body text |
-| `isResolved` | Boolean | Default: false | Thread resolution status |
+| `parentId` | String | Nullable, Default: null | Thread root comment ID for replies; `null` for roots |
+| `mentions` | String[] | Default: `[]`, Max 20 validated IDs | Mentioned workspace member user IDs |
+| `isResolved` | Boolean | Default: false | Thread resolution status (evaluated on root comments) |
 | `resolvedBy` | ObjectId | Ref: users, Nullable | Resolving user |
 | `createdAt` | Date | Required | Timestamp |
 | `updatedAt` | Date | Required | Timestamp |
@@ -142,6 +145,10 @@ Discussion threads attached to a specific block.
 **Indexes:**
 - `{ blockId: 1, createdAt: 1 }`
 - `{ pageId: 1, isResolved: 1 }`
+- `{ pageId: 1, parentId: 1, isResolved: 1 }`
+- `{ workspaceId: 1, blockId: 1 }`
+
+Deleting a root comment deletes its replies. Unresolved counts are computed from root comments (`parentId: null`, `isResolved: false`).
 
 ---
 
@@ -166,25 +173,31 @@ Public and restricted access links for pages.
 ---
 
 ### 2.8 `version_snapshots`
-Historical snapshots of a page and its blocks.
+Historical snapshots of a page and its blocks. Automatic snapshots are created at most once per 10 minutes of block activity; manual snapshots are created on demand; pre-restore snapshots preserve the page before a restore overwrites it.
 
 | Field | Type | Constraints | Description |
 | :--- | :--- | :--- | :--- |
 | `_id` | ObjectId | Primary Key | Identifier |
 | `pageId` | ObjectId | Ref: pages, Required | Target page |
-| `versionNumber` | Number | Integer, Required | Monotonic page snapshot counter |
-| `title` | String | Optional | User-defined version label |
+| `workspaceId` | ObjectId | Ref: workspaces, Required | Tenant isolation scope |
+| `versionNumber` | Number | Integer, Required, unique per page | Monotonic page snapshot counter |
+| `title` | String | Nullable, Max 200 chars | User-defined version label (`null` for unnamed/automatic snapshots) |
 | `blocksData` | Array of Objects | Required | Serialized array of all blocks at snapshot |
+| `isAutomatic` | Boolean | Default: false | True for 10-minute debounced automatic snapshots |
+| `isPreRestore` | Boolean | Default: false | True for snapshots captured immediately before a restore |
 | `createdBy` | ObjectId | Ref: users, Required | User triggering snapshot |
 | `createdAt` | Date | Required | Snapshot timestamp |
 
 **Indexes:**
-- `{ pageId: 1, versionNumber: -1 }`
+- `{ pageId: 1, versionNumber: -1 }` (unique)
+- `{ pageId: 1, isAutomatic: 1, createdAt: -1 }`
+
+**Retention policy:** On every snapshot creation, automatic snapshots (candidates: `isAutomatic: true`, `title: null`, `isPreRestore: false`) are pruned: the newest 10 automatic snapshots are always kept, beyond those at most one automatic snapshot per UTC day is kept, and only the newest 50 automatic snapshots are considered (older ones are deleted). Manual snapshots, named versions (`title != null`, including named automatic snapshots), and pre-restore snapshots are exempt from pruning. Pruning is bounded and idempotent. Snapshots are currently stored uncompressed (gzip compression remains deferred in `DEFERRED_DECISIONS.md`).
 
 ---
 
 ### 2.9 `notifications`
-User alerts for collaborative actions.
+User alerts for collaborative actions. Recipient dedupe, self-notification exclusion, mention precedence, and a 50-recipient fan-out cap apply per comment event.
 
 | Field | Type | Constraints | Description |
 | :--- | :--- | :--- | :--- |
@@ -193,9 +206,13 @@ User alerts for collaborative actions.
 | `type` | String | Enum: `mention`, `comment`, `invite`, `permission_change` | Notification category |
 | `actorId` | ObjectId | Ref: users, Required | Triggering user |
 | `pageId` | ObjectId | Ref: pages, Nullable | Relevant page |
-| `message` | String | Required | Display message |
+| `workspaceId` | ObjectId | Ref: workspaces, Nullable | Relevant workspace |
+| `blockId` | String | Nullable, Default: null | Comment thread block ID for deep links |
+| `commentId` | String | Nullable, Default: null | Comment ID for deep links |
+| `message` | String | Required, Max 500 chars | Display message |
 | `isRead` | Boolean | Default: false | Read status |
 | `createdAt` | Date | Required | Timestamp |
+| `updatedAt` | Date | Required | Timestamp |
 
 **Indexes:**
 - `{ userId: 1, isRead: 1, createdAt: -1 }`

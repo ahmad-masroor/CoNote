@@ -815,6 +815,84 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
 
+  /api/v1/pages/{id}/comments:
+    get:
+      summary: List threaded comments for a page
+      description: Returns all comments for the page ordered by creation time, including replies (one level deep). Optional `includeResolved=false` hides resolved threads and their replies. `meta` contains `{ unresolvedThreads, total }`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: includeResolved
+          in: query
+          schema:
+            type: string
+            enum: ['true', 'false']
+            default: 'true'
+      responses:
+        '200':
+          description: Comments array with unresolved thread metadata
+
+  /api/v1/workspaces/{id}/comments/unresolved-counts:
+    get:
+      summary: Count unresolved comment threads per page in a workspace
+      description: Counts root comments (`parentId: null`) that are not resolved, grouped by page.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Map of page ID to unresolved thread count
+
+  /api/v1/pages/{id}/yjs-ticket:
+    post:
+      summary: Issue a single-use Yjs WebSocket ticket for a page room
+      description: Returns a 30-second, single-use, in-memory ticket bound to the authenticated user and page. The client passes it as `?ticket=` when upgrading `/yjs/<pageId>`. Never use long-lived tokens in WebSocket URLs.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Ticket and ISO expiry timestamp
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    required: [ticket, expiresAt]
+                    properties:
+                      ticket:
+                        type: string
+                      expiresAt:
+                        type: string
+                        format: date-time
+        '400':
+          description: Invalid page ID (`VALIDATION_ERROR`)
+        '401':
+          description: Missing or invalid access token
+        '403':
+          description: Not a member of the page's workspace
+        '404':
+          description: Page not found or deleted
+
   /api/v1/blocks/{id}/comments:
     get:
       summary: List comments for a block
@@ -831,7 +909,8 @@ paths:
         '200':
           description: Ordered list of block comments
     post:
-      summary: Add a comment to a block
+      summary: Add a comment or reply to a block thread
+      description: Replies are one level deep; replying to a reply attaches the new comment to the thread root. Mentions are explicit user IDs validated against workspace membership (400 `INVALID_MENTIONS` otherwise). Returns 403 for guests.
       security:
         - bearerAuth: []
       parameters:
@@ -852,9 +931,21 @@ paths:
                 content:
                   type: string
                   maxLength: 2000
+                parentId:
+                  type: string
+                  nullable: true
+                  description: Comment being replied to; server resolves replies-to-replies to the thread root
+                mentions:
+                  type: array
+                  maxItems: 20
+                  description: Workspace member user IDs mentioned by this comment
+                  items:
+                    type: string
       responses:
         '201':
           description: Comment created and notifications dispatched
+        '400':
+          description: Invalid mention IDs or non-member mentioned user (`INVALID_MENTIONS`)
 
   /api/v1/comments/{id}:
     patch:
@@ -1027,11 +1118,40 @@ paths:
             type: string
       responses:
         '200':
-          description: Snapshot detail returned
+          description: Snapshot detail returned including optional author, isPreRestore, and blocksData
+    patch:
+      summary: Rename a version snapshot
+      description: Member+ can name a version. A named automatic snapshot becomes exempt from retention pruning.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+      responses:
+        '200':
+          description: Renamed snapshot summary
+        '403':
+          description: Guest or non-member cannot rename (`INSUFFICIENT_PERMISSIONS`/`FORBIDDEN`)
 
   /api/v1/pages/{id}/versions/{vId}/restore:
     post:
       summary: Restore page blocks to target version snapshot
+      description: Before overwriting the page, captures a pre-restore snapshot (`isPreRestore: true`, exempt from pruning). Broadcasts `server:block_applied` per block and `server:version_restored` with `actorId`.
       security:
         - bearerAuth: []
       parameters:
@@ -1140,6 +1260,7 @@ paths:
   /api/v1/notifications:
     get:
       summary: List notifications for the authenticated user
+      description: Paginated notifications with `meta.unreadCount`, optional `unreadOnly`. Notification DTOs include optional `blockId` and `commentId` for deep-linking to the comment thread.
       security:
         - bearerAuth: []
       responses:

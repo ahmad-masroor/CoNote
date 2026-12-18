@@ -97,10 +97,13 @@
 - `POST /api/v1/blocks/:id/move`: Update block position (`expectedVersion` plus `orderKey` or `afterBlockId`/`beforeBlockId`; returns `409 VERSION_CONFLICT` on mismatch).
 
 ### 2.6 Discussions & Comments
-- `GET /api/v1/blocks/:id/comments`: Fetch discussion thread for a block sorted chronologically (with populated `author` summary).
-- `POST /api/v1/blocks/:id/comments`: Add comment to block (`{ content }`, max 2000 chars); dispatches `mention` / `comment` notifications and emits `server:comment_created` to `page:<pageId>`.
-- `PATCH /api/v1/comments/:id`: Edit comment text (`content`, author only) and/or toggle `isResolved` (`member+`); emits `server:comment_updated`.
-- `DELETE /api/v1/comments/:id`: Delete comment message (author or `admin`/`owner`); emits `server:comment_deleted`.
+- `GET /api/v1/blocks/:id/comments`: Fetch all comments/replies for a block sorted chronologically (with populated `author` summary). Each comment DTO includes `parentId` (`null` for a thread root, root comment ID for a reply) and structured `mentions` (user ID array).
+- `POST /api/v1/blocks/:id/comments`: Add a root comment or a one-level reply (`{ content, parentId?, mentions? }`; content 1..2000 chars, up to 20 mention IDs). Replying to a reply attaches the new comment to the thread root (`parentId` in the response is always the root ID). Every mention ID is validated as a member of the workspace (`400 INVALID_MENTIONS` otherwise). Member+ only (`403` for guests). Emits `server:comment_created` to `page:<pageId>` and broadcasts updated counts to `workspace:<workspaceId>`.
+  - Notifications: explicit `mentions` receive `mention` notifications; thread participants (root author, block author, reply authors) receive `comment` notifications for replies. Per event, recipients are deduped, the actor is never notified, mentioned recipients are skipped for comment notifications, and fan-out is capped at 50 recipients.
+- `PATCH /api/v1/comments/:id`: Edit comment text (`content`, author only) and/or toggle `isResolved` (`member+`; applies to the given comment, normally the thread root); emits `server:comment_updated` and, when resolution changes, updated unresolved counts.
+- `DELETE /api/v1/comments/:id`: Delete comment message (author or `admin`/`owner`). Deleting a thread root deletes its replies as well; emits `server:comment_deleted` per removed comment and updated counts.
+- `GET /api/v1/pages/:id/comments?includeResolved=true|false`: List all comments for a page (threaded, ordered by creation time), including resolved threads unless `includeResolved=false`. Response `meta` is `{ unresolvedThreads, total }`; `unresolvedThreads` counts open root comments. Any workspace member including guests may read.
+- `GET /api/v1/workspaces/:id/comments/unresolved-counts`: Return a `{ [pageId]: unresolvedThreads }` map for the workspace (open root comments only), used for sidebar/page badges.
 
 ### 2.7 Sharing & Access Links
 - `POST /api/v1/pages/:id/share-links`: Generate share link (`{ permission: 'view' | 'comment' | 'edit', isPublic?, expiresAt? }`, `admin`/`owner`).
@@ -109,10 +112,12 @@
 - `DELETE /api/v1/share-links/:id`: Revoke share link (`admin`/`owner`).
 
 ### 2.8 Version Snapshots & Restoration
-- `GET /api/v1/pages/:id/versions`: List paginated snapshot metadata history (`?page=1&limit=20`).
-- `POST /api/v1/pages/:id/versions`: Create manual snapshot (`{ title? }`) of active blocks in `version_snapshots`.
-- `GET /api/v1/versions/:id`: Retrieve snapshot metadata and serialized `blocksData` array.
-- `POST /api/v1/pages/:id/versions/:vId/restore`: Restore page blocks to target snapshot (`member+`, incrementing existing block versions, recreating missing blocks, soft-deleting removed blocks, and broadcasting `server:block_applied` + `server:version_restored`).
+- `GET /api/v1/pages/:id/versions`: List paginated snapshot metadata history (`?page=1&limit=20`). Summaries include `isAutomatic`, `isPreRestore`, and an optional hydrated `author` summary.
+- `POST /api/v1/pages/:id/versions`: Create manual snapshot (`{ title? }`) of active blocks in `version_snapshots` (`isAutomatic: false`).
+- `GET /api/v1/versions/:id`: Retrieve snapshot metadata and serialized `blocksData` array (with optional `author`).
+- `PATCH /api/v1/versions/:id`: Rename/named a snapshot (`{ title }`, 1..200 chars, member+). Naming an automatic snapshot exempts it from retention pruning. Emits `server:version_updated`.
+- `POST /api/v1/pages/:id/versions/:vId/restore`: Restore page blocks to target snapshot (`member+`, incrementing existing block versions, recreating missing blocks, soft-deleting removed blocks, and broadcasting `server:block_applied` + `server:version_restored`). Before mutating blocks, the server saves a pre-restore snapshot (`isAutomatic: false`, `isPreRestore: true`, `title: null`) of the current page. `server:version_restored` includes `{ pageId, versionId, versionNumber, actorId }`.
+- **Retention policy:** Automatic snapshots are pruned after every snapshot creation. Candidates are snapshots with `isAutomatic: true`, `title: null`, and `isPreRestore: false`. The newest 10 automatic snapshots are kept unconditionally; beyond the newest 10, at most one automatic snapshot per UTC calendar day is kept; only the newest 50 automatic snapshots are considered (older automatic snapshots are deleted). Manual snapshots (`isAutomatic: false`), named versions (`title != null`), and pre-restore snapshots are exempt from pruning. Pruning is bounded and idempotent; automatic snapshots remain capped at 50 per page while exempt snapshots can grow with explicit user action.
 
 ### 2.9 Search & Discovery
 - `GET /api/v1/workspaces/:id/search?q=:query`: Search non-deleted page titles and active block content within workspace `:id` (`?q=...&type=all|pages|blocks&page=1&limit=20`).
@@ -123,6 +128,9 @@
 - `POST /api/v1/pages/:id/import-markdown`: Import `.md` content (`multipart/form-data`, `text/markdown`, `text/plain`, or JSON `{ content | markdown, fileName? }`) into sanitized CoNote blocks.
 
 ### 2.11 Notifications
-- `GET /api/v1/notifications`: List current user notifications (`?page=1&limit=20&unreadOnly=true|false`, `meta.unreadCount` included).
+- `GET /api/v1/notifications`: List current user notifications (`?page=1&limit=20&unreadOnly=true|false`, `meta.unreadCount` included). Notification DTOs include `type` (`mention | comment | invite | permission_change`), `pageId`, `workspaceId`, optional `blockId`, optional `commentId`, `actorId`, `message`, `isRead`, and timestamps.
 - `PATCH /api/v1/notifications/:id/read`: Mark single notification as read.
 - `POST /api/v1/notifications/read-all`: Mark all unread notifications for the user as read.
+
+### 2.12 Realtime Yjs Ticket
+- `POST /api/v1/pages/:id/yjs-ticket`: Issue a single-use, in-memory ticket (`{ ticket, expiresAt }`) bound to the authenticated user and page, valid for ~30 seconds. Requires page view access (`guest+`); non-members get `403`, deleted pages `404`. The client passes the ticket as `?ticket=<ticket>` when opening `/yjs/<pageId>`. Tickets are single-use and never long-lived access tokens. The WebSocket upgrade re-checks page/workspace membership, derives awareness identity (`userId`, `name`, `color`) server-side, ignores client-supplied identity, caps connections per user (5), rooms per workspace (100), messages per frame (64 KB) and message rate (120 per 10 s), and closes sockets on permission revocation.
