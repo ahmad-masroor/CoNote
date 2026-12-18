@@ -24,7 +24,7 @@ export const MAX_COMMENT_MENTIONS = 20;
 export const CreateCommentRequestSchema = z
   .object({
     content: z
-      .string({ required_error: 'Comment content is required' })
+      .string({ error: 'Comment content is required' })
       .trim()
       .min(1, 'Comment content cannot be empty')
       .max(2000, 'Comment content cannot exceed 2000 characters'),

@@ -32,7 +32,7 @@ export const DatabaseRowSchema = z.object({
   id: z.string(),
   databaseId: z.string(),
   pageId: z.string().nullable(),
-  properties: z.record(z.unknown()).default({}),
+  properties: z.record(z.string(), z.unknown()).default({}),
   orderKey: z.string().min(1).max(256),
   version: z.number().int().nonnegative(),
   isDeleted: z.boolean(),
@@ -49,7 +49,7 @@ export const DatabaseViewSchema = z.object({
   databaseId: z.string(),
   name: z.string().min(1).max(200),
   type: DatabaseViewTypeEnum,
-  config: z.record(z.unknown()).default({}),
+  config: z.record(z.string(), z.unknown()).default({}),
   orderIndex: z.number().int().nonnegative(),
   createdBy: z.string(),
   updatedBy: z.string(),
@@ -67,13 +67,13 @@ export const CreateDatabaseRequestSchema = z.object({
 export type CreateDatabaseRequest = z.infer<typeof CreateDatabaseRequestSchema>;
 
 export const CreateDatabaseRowRequestSchema = z.object({
-  properties: z.record(z.unknown()).default({}),
+  properties: z.record(z.string(), z.unknown()).default({}),
   pageId: z.string().nullable().optional()
 }).strict();
 export type CreateDatabaseRowRequest = z.infer<typeof CreateDatabaseRowRequestSchema>;
 
 export const UpdateDatabaseRowRequestSchema = z.object({
-  properties: z.record(z.unknown()).optional(),
+  properties: z.record(z.string(), z.unknown()).optional(),
   orderKey: z.string().min(1).max(256).optional()
 }).strict();
 export type UpdateDatabaseRowRequest = z.infer<typeof UpdateDatabaseRowRequestSchema>;
@@ -81,7 +81,7 @@ export type UpdateDatabaseRowRequest = z.infer<typeof UpdateDatabaseRowRequestSc
 export const CreateDatabaseViewRequestSchema = z.object({
   name: z.string().trim().min(1, 'View name must not be empty').max(200),
   type: DatabaseViewTypeEnum,
-  config: z.record(z.unknown()).default({})
+  config: z.record(z.string(), z.unknown()).default({})
 }).strict();
 export type CreateDatabaseViewRequest = z.infer<typeof CreateDatabaseViewRequestSchema>;
 

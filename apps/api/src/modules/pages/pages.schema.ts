@@ -1,9 +1,5 @@
 import { z } from 'zod';
-import {
-  CreatePageRequestSchema,
-  PaginationQuerySchema,
-  UpdatePageRequestSchema
-} from '@conote/contracts';
+import { CreatePageRequestSchema, PaginationQuerySchema } from '@conote/contracts';
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
 
@@ -26,9 +22,30 @@ export const CreatePageBodySchema = CreatePageRequestSchema.extend({
   parentPageId: NullableObjectIdSchema
 }).strict();
 
-export const UpdatePageBodySchema = UpdatePageRequestSchema.innerType()
-  .extend({
-    parentPageId: NullableObjectIdSchema
+export const UpdatePageBodySchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(1, 'Page title must not be empty')
+      .max(200, 'Page title must be at most 200 characters')
+      .optional(),
+    parentPageId: NullableObjectIdSchema,
+    icon: z
+      .string()
+      .trim()
+      .min(1, 'Icon must not be empty')
+      .max(32, 'Icon must be at most 32 characters')
+      .nullable()
+      .optional(),
+    coverUrl: z
+      .string()
+      .trim()
+      .url('coverUrl must be a valid URL')
+      .max(2048, 'coverUrl must be at most 2048 characters')
+      .nullable()
+      .optional(),
+    orderIndex: z.number().int().nonnegative().optional()
   })
   .strict()
   .refine(

@@ -52,8 +52,10 @@ export function isPlaceholderOrWeakSecret(secret: string): boolean {
 function makeSecretSchema(variableName: string) {
   return z
     .string({
-      required_error: `${variableName} is required`,
-      invalid_type_error: `${variableName} must be a string`
+      error: (issue) =>
+        issue.input === undefined
+          ? `${variableName} is required`
+          : `${variableName} must be a string`
     })
     .trim()
     .min(32, `${variableName} must be at least 32 characters`)
@@ -144,7 +146,7 @@ const ConfigSchema = z
     BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
     COOKIE_SECURE: BooleanFlagSchema.optional(),
     COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
-    COOKIE_ALLOW_SAMESITE_NONE: BooleanFlagSchema.default('false'),
+    COOKIE_ALLOW_SAMESITE_NONE: BooleanFlagSchema.default(false),
     TRUST_PROXY: z
       .string()
       .trim()

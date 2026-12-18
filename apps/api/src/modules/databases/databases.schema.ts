@@ -30,14 +30,14 @@ export const CreateDatabaseBodySchema = z.object({
 export type CreateDatabaseBody = z.infer<typeof CreateDatabaseBodySchema>;
 
 export const CreateDatabaseRowBodySchema = z.object({
-  properties: z.record(z.unknown()).default({}),
+  properties: z.record(z.string(), z.unknown()).default({}),
   pageId: z.string().nullable().optional()
 }).strict();
 
 export type CreateDatabaseRowBody = z.infer<typeof CreateDatabaseRowBodySchema>;
 
 export const UpdateDatabaseRowBodySchema = z.object({
-  properties: z.record(z.unknown()).optional(),
+  properties: z.record(z.string(), z.unknown()).optional(),
   orderKey: z.string().min(1).max(256).optional()
 }).strict();
 
@@ -46,7 +46,7 @@ export type UpdateDatabaseRowBody = z.infer<typeof UpdateDatabaseRowBodySchema>;
 export const CreateDatabaseViewBodySchema = z.object({
   name: z.string().trim().min(1, 'View name must not be empty').max(200),
   type: DatabaseViewTypeEnum,
-  config: z.record(z.unknown()).default({})
+  config: z.record(z.string(), z.unknown()).default({})
 }).strict();
 
 export type CreateDatabaseViewBody = z.infer<typeof CreateDatabaseViewBodySchema>;
