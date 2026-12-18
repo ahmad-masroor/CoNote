@@ -2,7 +2,9 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type Keyb
 import type { Block as BlockT, BlockOperationType, Page, PageBlockEditingCapabilities, ServerPermissionRevoked, UserPresence, UserSummary, Workspace, YjsTicketResponse } from '@conote/contracts';
 import type { Socket } from 'socket.io-client';
 import { api, YJS_WS_URL } from './api';
+import { useToast } from './appShell';
 import CommentsPanel, { readCommentDeepLink } from './CommentsPanel';
+import VersionHistoryDialog from './VersionHistory';
 import { blockSaveStatus, blockWithDraft, createBlockDrafts, type BlockDraft } from './blockDrafts';
 import { expectedEditorLength, readEditorText } from './editorText';
 import { createPageBlocks } from './pageBlocks';
@@ -145,6 +147,9 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket, commentCount, onCom
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentBlockId, setCommentBlockId] = useState<string | null>(null);
   const [deepLinkComment, setDeepLinkComment] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const notify = useToast();
+  const reloadPage = useRef<(() => void) | null>(null);
   const [menu, setMenu] = useState<{ id: string; q: string; i: number } | null>(null), [note, setNote] = useState('');
   const [live, setLive] = useState<'Offline' | 'Joining...' | 'Live'>('Offline');
   const [loadError, setLoadError] = useState(''), [loadAttempt, retryLoad] = useState(0);
@@ -222,12 +227,24 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket, commentCount, onCom
         else setPeople([]);
       });
     };
+    reloadPage.current = () => { void fetchAll(); };
     const h = {
       'server:presence_sync': (e: { pageId: string; users: UserPresence[] }) => e.pageId === pageId && setPeople(e.users),
       'server:user_joined': (e: { pageId: string; user: UserPresence }) => e.pageId === pageId && setPeople(p => [...p.filter(x => x.userId !== e.user.userId), e.user]),
       'server:user_left': (e: { pageId: string; userId: string }) => e.pageId === pageId && setPeople(p => p.filter(x => x.userId !== e.userId)),
       'server:cursor_moved': (e: { pageId: string; userId: string; blockId: string | null }) => e.pageId === pageId && setPeople(p => p.map(x => x.userId === e.userId ? { ...x, activeBlockId: e.blockId } : x)),
       'server:block_applied': (e: { block: BlockT; opType: BlockOperationType }) => apply(e.block, e.opType === 'delete'),
+      'server:version_restored': (e: { pageId: string; versionNumber: number; actorId?: string }) => {
+        if (e.pageId !== pageId) return;
+        if (e.actorId !== user.id) {
+          notify(
+            dirty.current
+              ? `A collaborator restored this page to version #${e.versionNumber}. Your unsaved drafts are still here and may conflict when saved.`
+              : `A collaborator restored this page to version #${e.versionNumber}.`
+          );
+        }
+        void fetchAll();
+      },
       'server:permission_revoked': (e: ServerPermissionRevoked) => {
         if (e.workspaceId !== ws.id || (e.pageId && e.pageId !== pageId)) return;
         ++joinId;
@@ -246,6 +263,7 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket, commentCount, onCom
     void fetchAll();
     return () => {
       alive = false;
+      reloadPage.current = null;
       Object.entries(h).forEach(([k, f]) => socket.off(k, f));
       socket.off('connect', join);
       if (socket.connected) socket.emit('client:leave_page', { pageId });
@@ -411,6 +429,7 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket, commentCount, onCom
       <span className="saved" aria-live="polite">{composingBlock && !hasDrafts ? 'Unsaved block changes' : blockSaveStatus(drafts)}</span>
       <span className="presence"><span className={live === 'Live' ? 'live' : 'off'}>{live}</span>
         {people.map(p => <span key={p.userId} className="av" style={{ borderColor: p.color }} role="img" aria-label={p.name + (p.userId === user.id ? ' (you)' : '')} title={p.name}>{p.name[0]}</span>)}</span>
+      <button type="button" className="btn ghost" onClick={() => setHistoryOpen(true)}>History</button>
       <button type="button" className="btn ghost comment-toggle" aria-expanded={commentsOpen} aria-controls="comments-panel"
         onClick={() => setCommentsOpen(open => !open)}>
         {commentsOpen ? 'Hide comments' : 'Comments'}
@@ -418,6 +437,14 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket, commentCount, onCom
       </button>
       {!ro && <button className="btn ghost" disabled={unsaved} onClick={trash}>Move to trash</button>}
     </header>
+    <VersionHistoryDialog
+      pageId={pageId}
+      open={historyOpen}
+      canWrite={!ro}
+      socket={socket}
+      onClose={() => setHistoryOpen(false)}
+      onRestored={() => reloadPage.current?.()}
+    />
     <div className={`editor-with-panel${commentsOpen ? ' comments-open' : ''}`}>
       <div className="editor-main">
     <article className="doc" ref={doc}>

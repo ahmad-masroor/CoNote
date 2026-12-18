@@ -8,9 +8,11 @@ import { EditorState, TextSelection, type Command } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import 'prosemirror-view/style/prosemirror.css';
 import { api } from './api';
+import { useToast } from './appShell';
 import CommentsPanel, { readCommentDeepLink } from './CommentsPanel';
 import type { EditorProps } from './Editor';
 import NoteFormatting from './NoteFormatting';
+import VersionHistoryDialog from './VersionHistory';
 import type { SavedNoteBlock } from './noteChanges';
 import { fromNoteDocument, noteIds, noteSchema, toNoteDocument, type NoteBlock } from './noteDocument';
 import { createNoteSync, type NoteSaveState } from './noteSync';
@@ -168,6 +170,8 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
   const [commentBlockId, setCommentBlockId] = useState<string | null>(null);
   const [deepLinkComment, setDeepLinkComment] = useState<string | null>(null);
   const [hoverComment, setHoverComment] = useState<{ id: string; top: number; left: number } | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const notify = useToast();
   const host = useRef<HTMLDivElement>(null);
   const dismissed = useRef<string>();
   const selectedChoice = useRef(0);
@@ -282,6 +286,17 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
       'server:user_joined': (event: { pageId: string; user: UserPresence }) => { if (atPage(event)) setPeople(people => [...people.filter(p => p.userId !== event.user.userId), event.user]); },
       'server:user_left': (event: { pageId: string; userId: string }) => { if (atPage(event)) setPeople(people => people.filter(p => p.userId !== event.userId)); },
       'server:block_applied': (event: { block: Block; opType: BlockOperationType }) => { if (event.block.pageId === pageId && event.block.workspaceId === ws.id) state.refresh(); },
+      'server:version_restored': (event: { pageId: string; versionNumber: number; actorId?: string }) => {
+        if (!atPage(event)) return;
+        if (event.actorId !== user.id) {
+          notify(
+            dirty.current
+              ? `A collaborator restored this page to version #${event.versionNumber}. Your unsaved draft is still here; resolve any conflict when it saves.`
+              : `A collaborator restored this page to version #${event.versionNumber}.`
+          );
+        }
+        state.refresh();
+      },
       'server:permission_revoked': (event: ServerPermissionRevoked) => {
         if (event.workspaceId !== ws.id || (event.pageId && !atPage(event as {pageId: string}))) return;
         active = false;
@@ -371,6 +386,7 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
       <span className="presence"><span className={live === 'Live' ? 'live' : 'off'}>{live}</span>
         {people.map(person => <span key={person.userId} className="av" style={{ borderColor: person.color }} role="img" aria-label={person.name + (person.userId === user.id ? ' (you)' : '')} title={person.name}>{person.name[0]}</span>)}
       </span>
+      <button type="button" className="btn ghost" onClick={() => setHistoryOpen(true)}>History</button>
       <button type="button" className="btn ghost comment-toggle" aria-expanded={commentsOpen} aria-controls="comments-panel"
         onClick={() => setCommentsOpen(open => !open)}>
         {commentsOpen ? 'Hide comments' : 'Comments'}
@@ -380,6 +396,14 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
         if (!dirty.current) void api.del(`/pages/${pageId}`).then(() => go('/')).catch(error => setStatusError(error.message));
       }}>Move to trash</button>}
     </header>
+    <VersionHistoryDialog
+      pageId={pageId}
+      open={historyOpen}
+      canWrite={!ro}
+      socket={socket}
+      onClose={() => setHistoryOpen(false)}
+      onRestored={() => sync.current?.refresh()}
+    />
     <div className={`editor-with-panel${commentsOpen ? ' comments-open' : ''}`}>
       <div className="editor-main">
     <article className="doc rich-note">
