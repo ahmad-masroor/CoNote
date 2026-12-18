@@ -1,11 +1,12 @@
 import mongoose, { Schema, type Document, type Types } from 'mongoose';
-import type { Database, DatabaseRow, DatabaseView } from '@conote/contracts';
+import type { DatabaseProperty, Database, DatabaseRow, DatabaseView } from '@conote/contracts';
 
 export interface DatabaseDocument extends Document<Types.ObjectId> {
   _id: Types.ObjectId;
   workspaceId: Types.ObjectId;
   name: string;
   slug: string;
+  columns?: DatabaseProperty[];
   description: string | null;
   icon: string | null;
   coverUrl: string | null;
@@ -31,6 +32,7 @@ const databaseSchema = new Schema<DatabaseDocument>(
       trim: true,
       maxlength: 200
     },
+    columns: { type: Schema.Types.Mixed, default: undefined },
     slug: {
       type: String,
       required: true,
@@ -99,6 +101,7 @@ export interface DatabaseLean {
   workspaceId: Types.ObjectId | string;
   name: string;
   slug: string;
+  columns?: DatabaseProperty[];
   description: string | null;
   icon: string | null;
   coverUrl: string | null;
@@ -117,6 +120,7 @@ export function toDatabaseDto(doc: DatabaseLean): Database {
     workspaceId: String(doc.workspaceId),
     name: doc.name,
     slug: doc.slug,
+    columns: doc.columns,
     description: doc.description ?? undefined,
     icon: doc.icon,
     coverUrl: doc.coverUrl,
@@ -198,7 +202,7 @@ const databaseRowSchema = new Schema<DatabaseRowDocument>(
   }
 );
 
-databaseRowSchema.index({ databaseId: 1, isDeleted: 1, orderKey: 1 });
+databaseRowSchema.index({ databaseId: 1, isDeleted: 1, orderKey: 1, _id: 1 });
 
 export const DatabaseRowModel =
   (mongoose.models.DatabaseRow as mongoose.Model<DatabaseRowDocument> | undefined) ??
@@ -224,7 +228,7 @@ export function toDatabaseRowDto(doc: DatabaseRowLean): DatabaseRow {
     id: String(doc._id),
     databaseId: String(doc.databaseId),
     pageId: doc.pageId ? String(doc.pageId) : null,
-    properties: doc.properties,
+    properties: doc.properties ?? {},
     orderKey: doc.orderKey,
     version: doc.version,
     isDeleted: doc.isDeleted,
@@ -332,7 +336,7 @@ export function toDatabaseViewDto(doc: DatabaseViewLean): DatabaseView {
     databaseId: String(doc.databaseId),
     name: doc.name,
     type: doc.type as DatabaseView['type'],
-    config: doc.config,
+    config: doc.config ?? {},
     orderIndex: doc.orderIndex,
     createdBy: String(doc.createdBy),
     updatedBy: String(doc.updatedBy),
