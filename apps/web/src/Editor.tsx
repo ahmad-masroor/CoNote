@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
-import type { Block as BlockT, BlockOperationType, Page, PageBlockEditingCapabilities, ServerPermissionRevoked, UserPresence, UserSummary, Workspace } from '@conote/contracts';
+import type { Block as BlockT, BlockOperationType, Page, PageBlockEditingCapabilities, ServerPermissionRevoked, UserPresence, UserSummary, Workspace, YjsTicketResponse } from '@conote/contracts';
 import type { Socket } from 'socket.io-client';
 import { api, YJS_WS_URL } from './api';
 import { blockSaveStatus, blockWithDraft, createBlockDrafts, type BlockDraft } from './blockDrafts';
@@ -80,6 +80,10 @@ function YjsCursorOverlay({ pageId, user }: { pageId: string; user: UserSummary 
     const client = new YjsEditor({
       docId: pageId,
       wsUrl: YJS_WS_URL,
+      getTicket: async () => {
+        const session = await api.post<YjsTicketResponse>(`/pages/${pageId}/yjs-ticket`);
+        return session.ticket;
+      },
       userId: user.id,
       userName: user.fullName,
       userColor: user.color || colors[colorIndex],

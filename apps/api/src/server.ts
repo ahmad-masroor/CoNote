@@ -9,8 +9,10 @@ import { attachYjsServer } from './modules/realtime/yjs-server.js';
 import { createServerLifecycle } from './server-lifecycle.js';
 
 const httpServer = http.createServer(app);
-const realtimeGateway = createRealtimeGateway(httpServer);
 const yjsGateway = attachYjsServer(httpServer);
+const realtimeGateway = createRealtimeGateway(httpServer, {
+  onAccessRevoked: (target, reason) => yjsGateway.revoke(target, reason)
+});
 
 export const io = realtimeGateway.io;
 

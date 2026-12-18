@@ -14,6 +14,7 @@ export interface YjsPresenceUser {
 export interface YjsEditorOptions {
   docId: string;
   wsUrl: string;
+  getTicket: () => Promise<string>;
   userId: string;
   userName: string;
   userColor: string;
@@ -25,23 +26,25 @@ export class YjsEditor {
   private readonly ydoc: Y.Doc;
   private readonly provider: WebsocketProvider;
   private readonly awareness: Awareness;
+  private readonly getTicket: () => Promise<string>;
   private readonly userId: string;
   private readonly userName: string;
   private readonly userColor: string;
   private disposed = false;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectAttempts = 0;
 
   constructor(opts: YjsEditorOptions) {
     this.userId = opts.userId;
     this.userName = opts.userName;
     this.userColor = opts.userColor;
+    this.getTicket = opts.getTicket;
     this.ydoc = new Y.Doc();
 
     this.provider = new WebsocketProvider(opts.wsUrl, opts.docId, this.ydoc, {
-      params: {
-        userId: opts.userId,
-        userName: opts.userName,
-        userColor: opts.userColor
-      }
+      connect: false,
+      params: {},
+      shouldReconnect: () => false
     });
 
     this.awareness = this.provider.awareness;
@@ -74,8 +77,33 @@ export class YjsEditor {
     });
 
     this.provider.on('status', (event: { status: 'connected' | 'disconnected' | 'connecting' }) => {
+      if (event.status === 'connected') this.reconnectAttempts = 0;
       opts.onStatusChange?.(event.status);
     });
+    this.provider.on('connection-close', () => this.scheduleReconnect());
+    void this.connectWithFreshTicket();
+  }
+
+  private connectWithFreshTicket = async (): Promise<void> => {
+    if (this.disposed) return;
+    try {
+      const ticket = await this.getTicket();
+      if (this.disposed) return;
+      this.provider.params = { ticket };
+      this.provider.connect();
+    } catch {
+      this.scheduleReconnect();
+    }
+  };
+
+  private scheduleReconnect(): void {
+    if (this.disposed || this.reconnectTimer) return;
+    this.reconnectAttempts += 1;
+    const delayMs = Math.min(15_000, 2000 * 2 ** Math.min(this.reconnectAttempts - 1, 3));
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.connectWithFreshTicket();
+    }, delayMs);
   }
 
   setActiveBlock(blockId: string): void {
@@ -109,6 +137,8 @@ export class YjsEditor {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
     this.provider.destroy();
     this.ydoc.destroy();
   }
