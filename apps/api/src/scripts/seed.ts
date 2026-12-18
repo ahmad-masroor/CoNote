@@ -168,12 +168,15 @@ async function ensureSeedDatabase(params: {
   );
 
   let previousOrderKey: string | null = null;
-  const rows = params.rows.map((properties) => {
+  const pages = await PageModel.insertMany(params.rows.map(properties => ({
+    workspaceId: params.workspaceId, title: String(properties.title), createdBy: params.userId
+  })));
+  const rows = params.rows.map((properties,index) => {
     const orderKey = generateOrderKeyBetween(previousOrderKey, null);
     previousOrderKey = orderKey;
     return {
       databaseId: database._id,
-      pageId: null,
+      pageId: pages[index]._id,
       properties,
       orderKey,
       version: 1,
@@ -485,8 +488,8 @@ export async function runSeed(): Promise<{
       icon: '✅',
       views: [
         { name: 'All tasks', type: 'table' },
-        { name: 'Board', type: 'kanban' },
-        { name: 'Calendar', type: 'calendar' }
+        { name: 'Board', type: 'kanban', config: { group:'status' } },
+        { name: 'Calendar', type: 'calendar', config: { date:'due' } }
       ],
       rows: [
         { title: 'Draft launch checklist', status: 'In progress', priority: 'High', due: '2026-12-20' },

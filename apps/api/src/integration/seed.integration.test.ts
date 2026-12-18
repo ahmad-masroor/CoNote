@@ -97,7 +97,7 @@ describe('Dev Seed Script Integration', () => {
     expect(await UserModel.countDocuments({}).exec()).toBe(4);
     expect(await WorkspaceModel.countDocuments({}).exec()).toBe(1);
     expect(await WorkspaceMembershipModel.countDocuments({}).exec()).toBe(4);
-    expect(await PageModel.countDocuments({}).exec()).toBe(4);
+    expect(await PageModel.countDocuments({}).exec()).toBe(9);
   });
 
   it('resets mismatched seed user password without rehashing valid seed users or touching non-seed users', async () => {

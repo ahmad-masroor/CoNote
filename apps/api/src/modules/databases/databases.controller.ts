@@ -14,6 +14,7 @@ import {
   deleteDatabase,
   deleteDatabaseRow,
   deleteDatabaseView,
+  getDatabaseRow,
   getDatabaseWithRows,
   listDatabases,
   updateDatabase,
@@ -21,25 +22,17 @@ import {
   updateDatabaseView
 } from './databases.service.js';
 
-export async function listDatabasesHandler(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
+export async function listDatabasesHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.user) throw new AppError('Authentication required', 401, 'UNAUTHORIZED');
-    const databases = await listDatabases(req.params.wId, req.user.id);
+    const databases = await listDatabases(req.params.wId, req.user.id, req.query.trash === 'true');
     res.status(200).json({ success: true, data: databases });
   } catch (error) {
     next(error);
   }
 }
 
-export async function createDatabaseHandler(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
+export async function createDatabaseHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.user) throw new AppError('Authentication required', 401, 'UNAUTHORIZED');
     const database = await createDatabase(req.params.wId, req.user.id, req.body as CreateDatabaseBody);
@@ -67,25 +60,21 @@ export async function getDatabaseWithRowsHandler(
   }
 }
 
-export async function updateDatabaseHandler(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
+export async function updateDatabaseHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.user) throw new AppError('Authentication required', 401, 'UNAUTHORIZED');
-    const database = await updateDatabase(req.params.id, req.user.id, req.body as Partial<CreateDatabaseBody>);
+    const database = await updateDatabase(
+      req.params.id,
+      req.user.id,
+      req.body as Partial<CreateDatabaseBody>
+    );
     res.status(200).json({ success: true, data: database });
   } catch (error) {
     next(error);
   }
 }
 
-export async function deleteDatabaseHandler(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
+export async function deleteDatabaseHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.user) throw new AppError('Authentication required', 401, 'UNAUTHORIZED');
     await deleteDatabase(req.params.id, req.user.id);
@@ -135,7 +124,7 @@ export async function deleteDatabaseRowHandler(
 ): Promise<void> {
   try {
     if (!req.user) throw new AppError('Authentication required', 401, 'UNAUTHORIZED');
-    await deleteDatabaseRow(req.params.id, req.params.rowId, req.user.id);
+    await deleteDatabaseRow(req.params.id, req.params.rowId, req.user.id, req.body.expectedVersion);
     res.status(200).json({ success: true, data: { deleted: true } });
   } catch (error) {
     next(error);
@@ -184,6 +173,22 @@ export async function deleteDatabaseViewHandler(
     if (!req.user) throw new AppError('Authentication required', 401, 'UNAUTHORIZED');
     await deleteDatabaseView(req.params.id, req.params.viewId, req.user.id);
     res.status(200).json({ success: true, data: { deleted: true } });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function restoreDatabaseHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    await deleteDatabase(req.params.id, req.user!.id, true);
+    res.json({ success: true, data: { restored: true } });
+  } catch (error) {
+    next(error);
+  }
+}
+export async function getRowHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.json({ success: true, data: await getDatabaseRow(req.params.id, req.params.rowId, req.user!.id) });
   } catch (error) {
     next(error);
   }

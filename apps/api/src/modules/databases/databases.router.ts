@@ -1,3 +1,4 @@
+import { DatabaseTrashSchema, RowDeleteSchema } from '@conote/contracts';
 import { Router } from 'express';
 import { z } from 'zod';
 import { createApiRateLimiter } from '../../middleware/rateLimit.js';
@@ -12,6 +13,8 @@ import {
   deleteDatabaseHandler,
   deleteDatabaseRowHandler,
   deleteDatabaseViewHandler,
+  getRowHandler,
+  restoreDatabaseHandler,
   getDatabaseWithRowsHandler,
   listDatabasesHandler,
   updateDatabaseHandler,
@@ -45,7 +48,7 @@ workspaceDatabasesRouter.get(
   '/:wId/databases',
   requireAuth,
   workspaceDatabasesLimiter,
-  validateRequest({ params: WorkspaceDatabasesParamSchema }),
+  validateRequest({ params: WorkspaceDatabasesParamSchema, query: DatabaseTrashSchema }),
   requireWorkspaceMember('wId'),
   listDatabasesHandler
 );
@@ -62,6 +65,13 @@ workspaceDatabasesRouter.post(
 export const databasesRouter = Router();
 databasesRouter.use(requireAuth, createApiRateLimiter());
 
+databasesRouter.post(
+  '/:id/restore',
+  validateRequest({ params: DatabaseIdParamSchema }),
+  restoreDatabaseHandler
+);
+databasesRouter.get('/:id/rows/:rowId', validateRequest({ params: DatabaseRowParamSchema }), getRowHandler);
+
 databasesRouter.get(
   '/:id',
   validateRequest({ params: DatabaseIdParamSchema, query: ListDatabaseRowsQuerySchema }),
@@ -74,11 +84,7 @@ databasesRouter.patch(
   updateDatabaseHandler
 );
 
-databasesRouter.delete(
-  '/:id',
-  validateRequest({ params: DatabaseIdParamSchema }),
-  deleteDatabaseHandler
-);
+databasesRouter.delete('/:id', validateRequest({ params: DatabaseIdParamSchema }), deleteDatabaseHandler);
 
 databasesRouter.post(
   '/:id/rows',
@@ -94,7 +100,7 @@ databasesRouter.patch(
 
 databasesRouter.delete(
   '/:id/rows/:rowId',
-  validateRequest({ params: DatabaseRowParamSchema }),
+  validateRequest({ params: DatabaseRowParamSchema, body: RowDeleteSchema }),
   deleteDatabaseRowHandler
 );
 
