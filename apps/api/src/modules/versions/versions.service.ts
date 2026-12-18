@@ -460,7 +460,8 @@ export async function restorePageVersion(
   broadcaster.emitPageEvent(pageId, 'server:version_restored', {
     pageId,
     versionId,
-    versionNumber: snapshot.versionNumber
+    versionNumber: snapshot.versionNumber,
+    actorId: userId
   });
 
   return {
