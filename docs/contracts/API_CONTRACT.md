@@ -148,3 +148,9 @@
 
 ### 2.14 Export
 - `GET /api/v1/pages/:id/export?format=markdown|json`: Export active page content (any workspace member including guests; `default=json`). Markdown returns sanitized `text/markdown` with an attachment filename; JSON returns the envelope `{ success: true, data: { page, blocks } }`. No server-side PDF: the web Page menu downloads Markdown/JSON and offers browser **Print / Save as PDF** via a print stylesheet.
+
+## Database routes
+
+Under /api/v1, GET or POST /workspaces/{id}/databases lists or creates databases. Use trash=true for deleted entries. GET /databases/{id} accepts viewId, limit (1–100), cursor or legacy page and returns database, rows, views, total and nextCursor. Omit viewId for unfiltered export. PATCH accepts changed metadata and the ordered columns array. DELETE moves the database to trash. POST /restore and DELETE /permanent act on a trashed database. Only admins and owners may purge.
+
+POST /databases/{id}/rows accepts properties, optional pageId or duplicateId. GET /rows/{rowId} under that database returns database and row. PATCH merges properties, can move before beforeId (null appends), and requires expectedVersion. DELETE also requires expectedVersion in the JSON body. Stale writes return 409. POST /views and PATCH or DELETE /views/{viewId} manage shared views. Config uses mode and groups of rules with field, op and value. Writes require an active workspace and edit access.

@@ -250,3 +250,7 @@ Audit trail and log for imported files.
 ### Unresolved Design Questions
 - **Snapshot Storage Compression**: Should `version_snapshots.blocksData` be compressed (e.g. gzip / zlib) in MongoDB to save storage on large documents? *(Tracked in DECISIONS.md)*.
 - **Trash Purge Window**: Should soft-deleted pages be hard-purged after 30 days automatically via a TTL index or managed via user action?
+
+## Phase 3 databases
+
+Databases store up to 64 ordered columns keyed by stable IDs. The title ID is reserved. Row properties store typed values including ISO date strings or start/end pairs and member IDs. Timestamps come from row metadata. Rows reference pages and carry a version and fractional orderKey. The compound index ends with orderKey and _id for deterministic pagination. Pre-schema databases infer fields from up to 100 rows. Saved views hold a typed config with grouped predicates, sort, grouping, layout and search. Soft deletion hides the database as a unit. Permanent purge removes rows and views, preserving independent page records.

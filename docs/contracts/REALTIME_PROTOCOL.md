@@ -307,3 +307,7 @@ When a client loses network connection:
    - Re-join `page:<pageId>` via `client:join_page` (and `workspace:<workspaceId>` via `client:join_workspace`).
    - Refetch collaboration state that may have changed while offline: page comments, notifications, and (if open) version history.
 3. **Idempotency**: Every `client:block_op` carries a UUID `opId`. The server caches outcomes per `(pageId, opId)` for `60 seconds` (bounded to `10,000` entries) so network retries receive the original result without double-applying mutations.
+
+## Database invalidation
+
+After a row, schema, view or database mutation, server:database_updated sends workspaceId and databaseId to the workspace room. Refetch the selected view or row and sidebar on receipt or reconnect. Trash operations also emit server:trash_updated.
