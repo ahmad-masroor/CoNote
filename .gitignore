@@ -32,6 +32,7 @@ coverage/
 *~
 .DS_Store
 Thumbs.db
+.commandcode/
 
 # Logs
 logs/
