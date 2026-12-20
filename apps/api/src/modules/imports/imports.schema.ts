@@ -3,8 +3,10 @@ export {
   AiImportSourceSchema,
   ImportAiChatWrapperRequestSchema,
   ImportMarkdownJsonRequestSchema,
+  ListPageImportsQuerySchema,
   type AiImportSource,
-  type ImportSourceType as ImportSource
+  type ImportSourceType as ImportSource,
+  type ListPageImportsQuery
 } from '@conote/contracts';
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;

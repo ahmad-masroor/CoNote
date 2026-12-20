@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type {
   AiImportSource,
   ImportBlocksResult,
+  PageImportsResponse,
+  ListPageImportsQuery,
   ImportSourceType
 } from '@conote/contracts';
 import { AppError } from '../../middleware/errorHandler.js';
@@ -21,6 +23,33 @@ import { assertSafeObjectStructure, sanitizeFileName } from './parsers/sanitize.
 
 export const MAX_IMPORT_BLOCKS_PER_REQUEST = 500;
 export const MAX_BLOCKS_PER_PAGE = 5000;
+
+export async function listPageImportRecords(pageId: string, userId: string, query: ListPageImportsQuery): Promise<PageImportsResponse> {
+  const { page } = await assertPageAccess(pageId, userId, WORKSPACE_PERMISSIONS.VIEW_WORKSPACE, {
+    requireActiveWorkspace: true,
+    deletedPageBehavior: 'not_found'
+  });
+  const filter = { pageId: page._id, workspaceId: page.workspaceId };
+  const [total, records] = await Promise.all([
+    ImportRecordModel.countDocuments(filter).exec(),
+    ImportRecordModel.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip((query.page - 1) * query.limit)
+      .limit(query.limit)
+      .lean<ImportRecordLean[]>()
+      .exec()
+  ]);
+  return {
+    items: records.map(toImportRecordDto),
+    pagination: {
+      page: query.page,
+      limit: query.limit,
+      total,
+      totalPages: total === 0 ? 0 : Math.ceil(total / query.limit),
+      hasMore: query.page * query.limit < total
+    }
+  };
+}
 
 async function persistImportedDrafts(options: {
   pageId: string;

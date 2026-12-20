@@ -3,13 +3,21 @@ import { config } from '../../config/index.js';
 import { createImportRateLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth } from '../../middleware/requireAuth.js';
 import { validateRequest } from '../../middleware/validate.js';
-import { importAiChatHandler, importMarkdownHandler } from './imports.controller.js';
-import { ImportPageParamSchema } from './imports.schema.js';
+import { importAiChatHandler, importMarkdownHandler, listPageImportsHandler } from './imports.controller.js';
+import { ImportPageParamSchema, ListPageImportsQuerySchema } from './imports.schema.js';
 
 export function createPageImportsRouter(): Router {
   const router = Router();
   const limiter = createImportRateLimiter();
   const limit = config.MAX_IMPORT_FILE_SIZE_BYTES;
+
+  router.get(
+    '/:id/import-records',
+    requireAuth,
+    limiter,
+    validateRequest({ params: ImportPageParamSchema, query: ListPageImportsQuerySchema }),
+    listPageImportsHandler
+  );
 
   const importBodyParsers = [
     express.json({ limit }),

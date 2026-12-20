@@ -970,6 +970,34 @@ describe('Real-MongoDB Stage 5 End-to-End Integration Suite', () => {
     expect(claudeRes.body.data.importRecord.sourceType).toBe('claude');
     expect(claudeRes.body.data.blocksCreated).toBe(2);
 
+    const importPageOne = await request(app)
+      .get(`/api/v1/pages/${pageId}/import-records?page=1&limit=1`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(importPageOne.status).toBe(200);
+    expect(importPageOne.body.data).toHaveLength(1);
+    expect(importPageOne.body.data[0]).toMatchObject({ sourceType: 'claude', originalFileName: 'claude-export.json' });
+    expect(importPageOne.body.meta).toMatchObject({ page: 1, limit: 1, total: 2, hasMore: true });
+
+    const importPageTwo = await request(app)
+      .get(`/api/v1/pages/${pageId}/import-records?page=2&limit=1`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(importPageTwo.body.data[0]).toMatchObject({ sourceType: 'markdown' });
+
+    const guestCanReadProvenance = await request(app)
+      .get(`/api/v1/pages/${pageId}/import-records`)
+      .set('Authorization', `Bearer ${guest.token}`);
+    expect(guestCanReadProvenance.status).toBe(200);
+    const outsider = await registerUser('s5.import-outsider@example.com', 'Import Outsider');
+    const outsiderCannotReadProvenance = await request(app)
+      .get(`/api/v1/pages/${pageId}/import-records`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    expect(outsiderCannotReadProvenance.status).toBe(403);
+
+    const invalidImportPage = await request(app)
+      .get(`/api/v1/pages/${pageId}/import-records?limit=101`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(invalidImportPage.status).toBe(400);
+
     // 4) Guest cannot import (403); archived workspace rejects imports (400 WORKSPACE_ARCHIVED).
     const guestImport = await request(app)
       .post(`/api/v1/pages/${pageId}/import-markdown`)

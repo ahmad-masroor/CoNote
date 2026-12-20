@@ -6,7 +6,8 @@ import {
   ImportAiChatWrapperRequestSchema,
   ImportMarkdownJsonRequestSchema
 } from '@conote/contracts';
-import { importAiChatIntoPage, importMarkdownIntoPage } from './imports.service.js';
+import { importAiChatIntoPage, importMarkdownIntoPage, listPageImportRecords } from './imports.service.js';
+import type { ListPageImportsQuery } from '@conote/contracts';
 import { assertSafeObjectStructure, safeJsonParse } from './parsers/sanitize.js';
 
 interface ExtractedMultipartFile {
@@ -108,6 +109,13 @@ export async function importMarkdownHandler(
   } catch (error) {
     next(error);
   }
+}
+
+export async function listPageImportsHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const result = await listPageImportRecords(req.params.id, req.user!.id, req.query as unknown as ListPageImportsQuery);
+    res.status(200).json({ success: true, data: result.items, meta: result.pagination });
+  } catch (error) { next(error); }
 }
 
 export async function importAiChatHandler(
