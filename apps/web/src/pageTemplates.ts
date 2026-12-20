@@ -1,0 +1,47 @@
+import type { Block } from '@conote/contracts';
+
+export type PageTemplate = {
+  id: 'meeting-notes' | 'study-notes' | 'project-plan' | 'weekly-review';
+  name: string;
+  description: string;
+  blocks: { type: Block['type']; content: string }[];
+};
+
+export const PAGE_TEMPLATES: readonly PageTemplate[] = [
+  {
+    id: 'meeting-notes', name: 'Meeting notes', description: 'Capture decisions, discussion, and next steps.',
+    blocks: [
+      { type: 'heading_2', content: 'Attendees' }, { type: 'paragraph', content: 'Add names here.' },
+      { type: 'heading_2', content: 'Agenda' }, { type: 'bullet_list', content: 'Add discussion topics.' },
+      { type: 'heading_2', content: 'Decisions and next steps' }, { type: 'checklist', content: 'Add an owner and due date.' }
+    ]
+  },
+  {
+    id: 'study-notes', name: 'Study notes', description: 'Organize a topic into concepts and questions.',
+    blocks: [
+      { type: 'heading_2', content: 'Topic and source' }, { type: 'paragraph', content: 'What are you studying?' },
+      { type: 'heading_2', content: 'Key concepts' }, { type: 'bullet_list', content: 'Add a concept and explain it.' },
+      { type: 'heading_2', content: 'Questions to revisit' }, { type: 'paragraph', content: 'What is still unclear?' }
+    ]
+  },
+  {
+    id: 'project-plan', name: 'Project plan', description: 'Set an outcome, milestones, and risks.',
+    blocks: [
+      { type: 'heading_2', content: 'Outcome' }, { type: 'paragraph', content: 'Describe the result this project should deliver.' },
+      { type: 'heading_2', content: 'Milestones' }, { type: 'numbered_list', content: 'Add a milestone.' },
+      { type: 'heading_2', content: 'Risks and owners' }, { type: 'paragraph', content: 'Record a risk, owner, and next action.' }
+    ]
+  },
+  {
+    id: 'weekly-review', name: 'Weekly review', description: 'Review progress and choose the next focus.',
+    blocks: [
+      { type: 'heading_2', content: 'Wins this week' }, { type: 'bullet_list', content: 'What moved forward?' },
+      { type: 'heading_2', content: 'Open loops' }, { type: 'checklist', content: 'Add something to resolve.' },
+      { type: 'heading_2', content: 'Next week focus' }, { type: 'paragraph', content: 'Choose one useful priority.' }
+    ]
+  }
+];
+
+export function getPageTemplate(id: string): PageTemplate | undefined {
+  return PAGE_TEMPLATES.find(template => template.id === id);
+}

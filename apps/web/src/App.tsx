@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type MutableRefObject } from 'react';
 import { api, refresh, setSession, onAuthLost, connectSocket, closeSocket } from './api';
-import type { Database, Notification, Page, PageTreeNode, SearchResultItem, ServerPermissionRevoked, UserSummary, Workspace } from '@conote/contracts';
+import type { Block, Database, Notification, Page, PageTreeNode, SearchResultItem, ServerPermissionRevoked, UserSummary, Workspace } from '@conote/contracts';
 import type { Socket } from 'socket.io-client';
 import Editor from './Editor';
 import './database.css';
@@ -17,6 +17,7 @@ import { applyTheme } from './theme';
 import { readSidebarPreferences, recordRecentPage, toggleId, writeSidebarPreferences } from './sidebarPreferences';
 import PageBreadcrumbs from './PageBreadcrumbs';
 import { findPageContext } from './pageContext';
+import { getPageTemplate, PAGE_TEMPLATES } from './pageTemplates';
 
 const DatabasePage = lazy(() => import('./DatabasePage'));
 const go = p => { location.hash = p; };
@@ -308,6 +309,11 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
   const [collapsed, setCollapsed] = useState(false);
   const [overlay, setOverlay] = useState<'navigation' | 'search' | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [templateOpen, setTemplateOpen] = useState(false);
+  const [templateId, setTemplateId] = useState(PAGE_TEMPLATES[0].id);
+  const [templateBusy, setTemplateBusy] = useState(false);
+  const [templateError, setTemplateError] = useState('');
+  const [templatePageId, setTemplatePageId] = useState<string | null>(null);
   const dirty = useRef(false);
   const routePath = useHash(dirty);
   const route = matchRoute(routePath);
@@ -558,6 +564,27 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
       if (location.hash === from) go(`/p/${page.id}`);
     } catch (error) { if (loader === treeLoader.current) notify(error.message, { tone: 'error' }); }
   };
+  const createFromTemplate = async () => {
+    const template = getPageTemplate(templateId);
+    if (!workspaceId || !canEdit || !template || templateBusy) return;
+    setTemplateBusy(true);
+    setTemplateError('');
+    let createdPage: Page | undefined;
+    try {
+      createdPage = await api.post<Page>(`/workspaces/${workspaceId}/pages`, { title: template.name });
+      for (const block of template.blocks) {
+        await api.post<Block>(`/pages/${createdPage.id}/blocks`, { ...block, properties: block.type === 'checklist' ? { checked: false } : {} });
+      }
+      void treeLoader.current?.();
+      setTemplateOpen(false);
+      go(`/p/${createdPage.id}`);
+    } catch (error) {
+      setTemplateError(createdPage
+        ? `The page was created, but some starter blocks could not be added. Open the page to continue. ${error.message}`
+        : error.message);
+      if (createdPage) setTemplatePageId(createdPage.id);
+    } finally { setTemplateBusy(false); }
+  };
   const reloadWorkspaces = () => retryWorkspaces(n => n + 1);
   const setPageCommentCount = (targetPageId: string, count: number) => {
     setCommentCounts(map => (map[targetPageId] === count ? map : { ...map, [targetPageId]: count }));
@@ -619,7 +646,7 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
       </nav>
     </div>
     <nav className="page-nav" aria-labelledby="page-nav-heading">
-      <div className="sec"><h2 id="page-nav-heading">Pages</h2>{canEdit && <button className="icon-button" onClick={() => newPage(null)} title="Add page" aria-label="Add page"><Icon name="plus" /></button>}</div>
+      <div className="sec"><h2 id="page-nav-heading">Pages</h2>{canEdit && <div className="page-create-actions"><button className="icon-button" onClick={() => newPage(null)} title="Add page" aria-label="Add page"><Icon name="plus" /></button><button className="icon-button" onClick={() => { setTemplateError(''); setTemplatePageId(null); setTemplateOpen(true); }} title="New from template" aria-label="New page from template">✦</button></div>}</div>
       <div className="tree">
         {(() => {
           const allPages = flat(tree);
@@ -691,6 +718,22 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
           <div><dt>Insert a block command</dt><dd><kbd>/</kbd> in an empty paragraph</dd></div>
         </dl>
         <p className="shortcut-note">Shortcuts are disabled while typing in a text field.</p>
+      </Dialog>
+      <Dialog className="template-dialog" aria-labelledby="template-title" open={templateOpen} onDismiss={() => { if (!templateBusy) setTemplateOpen(false); }}>
+        <div className="dialog-head"><div><p className="eyebrow">Start with structure</p><h2 id="template-title">New from template</h2></div><button className="icon-button" data-dialog-focus disabled={templateBusy} aria-label="Close templates" onClick={() => setTemplateOpen(false)}>×</button></div>
+        <div className="template-form">
+          <label htmlFor="page-template">Choose a template</label>
+          <select id="page-template" value={templateId} disabled={templateBusy} onChange={event => setTemplateId(event.target.value as typeof templateId)}>
+            {PAGE_TEMPLATES.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
+          </select>
+          <p>{getPageTemplate(templateId)?.description}</p>
+          {templateError && <p className="err" role="alert">{templateError}</p>}
+          <div className="template-actions">
+            {templatePageId && <button className="btn ghost" onClick={() => { setTemplateOpen(false); go(`/p/${templatePageId}`); }}>Open partial page</button>}
+            <button className="btn ghost" disabled={templateBusy} onClick={() => setTemplateOpen(false)}>Cancel</button>
+            <button className="btn orange" disabled={templateBusy} onClick={() => void createFromTemplate()}>{templateBusy ? 'Creating…' : 'Create page'}</button>
+          </div>
+        </div>
       </Dialog>
     </div>
   );
