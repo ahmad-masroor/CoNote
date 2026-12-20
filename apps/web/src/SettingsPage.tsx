@@ -3,6 +3,7 @@ import type { UserSummary, Workspace } from '@conote/contracts';
 import { api } from './api';
 import { useToast } from './appShell';
 import { canArchiveWorkspace, canEditWorkspaceSettings } from './settingsLogic';
+import { applyTheme, readThemePreference, type ThemePreference } from './theme';
 
 type Props = {
   user: UserSummary;
@@ -18,6 +19,7 @@ export default function SettingsPage({ user, workspace, onUserUpdated, onWorkspa
   const [color, setColor] = useState(user.color);
   const [workspaceName, setWorkspaceName] = useState(workspace.name);
   const [workspaceSlug, setWorkspaceSlug] = useState(workspace.slug);
+  const [theme, setTheme] = useState<ThemePreference>(readThemePreference);
   const [profileBusy, setProfileBusy] = useState(false);
   const [workspaceBusy, setWorkspaceBusy] = useState(false);
   const canManageWorkspace = canEditWorkspaceSettings(workspace.role);
@@ -79,6 +81,20 @@ export default function SettingsPage({ user, workspace, onUserUpdated, onWorkspa
       <p className="eyebrow">Workspace and account</p>
       <h1 className="display">Settings</h1>
       <p className="lede">Manage your profile and the workspace you are using.</p>
+
+      <section className="card settings-card" aria-labelledby="appearance-heading">
+        <h2 id="appearance-heading">Appearance</h2>
+        <p className="dim">Choose a theme or follow your device setting.</p>
+        <label>Color theme<select value={theme} onChange={event => {
+          const next = event.target.value as ThemePreference;
+          setTheme(next);
+          applyTheme(next);
+        }}>
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select></label>
+      </section>
 
       <form className="card settings-card" onSubmit={saveProfile}>
         <h2>Your profile</h2>

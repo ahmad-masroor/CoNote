@@ -292,3 +292,37 @@ dialog[open]::backdrop { opacity: 1; }
   .note-block, .bv-block, .blk, .row { break-inside: avoid; }
   a { color: inherit; text-decoration: underline; }
 }
+
+/* System-aware dark theme. The warm paper palette remains the default. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: #191816;
+  --sheet: #25221e;
+  --paper2: #352f29;
+  --ink: #f4ede4;
+  --mute: #c5b8aa;
+  --line: #51473d;
+  --control: #9d8b78;
+  --accent: #ff9b79;
+  --accent-ink: #ffb59e;
+  --teal: #8bc3a5;
+  --rail: #11100e;
+  --rail-hover: #29231e;
+  --rail-rule: #514439;
+  --rail-text: #f4eadf;
+  --rail-muted: #c8b7a4;
+  --rail-accent: #ffd2aa;
+  --focus: #ffd2aa;
+}
+:root[data-theme='dark'] .logo,
+:root[data-theme='dark'] .btn.orange,
+:root[data-theme='dark'] .count-badge { background: #a63d26; color: #fff; }
+:root[data-theme='dark'] :is(input:not([type=checkbox]), select, textarea) { background-color: var(--sheet); color: var(--ink); }
+:root[data-theme='dark'] :is(.card input:not([type=checkbox]), .card select, .card textarea, .palette input, .trash-search input, .share-link-form input, .share-link-form select, .share-invite-form input, .share-invite-form select, .comment-edit textarea, .comment-composer textarea, .history-create input, .history-rename input, .public-share-duplicate-form select) { background: var(--sheet); color: var(--ink); }
+:root[data-theme='dark'] .err { color: #ff9b87; }
+:root[data-theme='dark'] .note-surface .note-callout, :root[data-theme='dark'] .blk-callout { background: #2d382f; }
+:root[data-theme='dark'] .note-surface .note-callout[data-callout-type=warning], :root[data-theme='dark'] .note-surface .note-callout[data-callout-type=caution], :root[data-theme='dark'] .blk-callout.warning, :root[data-theme='dark'] .blk-callout.caution { background: #423027; }
+:root[data-theme='dark'] .note-surface .note-callout[data-callout-type=tip] { background: #332e3d; border-color: #b8a3de; }
+:root[data-theme='dark'] .history-diff-row.removed { background: #462c28; }
+:root[data-theme='dark'] .history-diff-row.changed { background: #3b3128; }
+:root[data-theme='dark'] .history-diff-text del { background: #5a3029; color: #ffd0c3; }
