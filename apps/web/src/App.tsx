@@ -306,6 +306,7 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
   const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
   const notify = useToast();
   const [narrow, setNarrow] = useState(() => matchMedia(NARROW_VIEW).matches);
+  const [online, setOnline] = useState(() => navigator.onLine);
   const [collapsed, setCollapsed] = useState(false);
   const [overlay, setOverlay] = useState<'navigation' | 'search' | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -397,6 +398,13 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
     };
     breakpoint.addEventListener('change', resize);
     return () => { breakpoint.removeEventListener('change', resize); cancelAnimationFrame(frame); };
+  }, []);
+  useEffect(() => {
+    const markOnline = () => setOnline(true);
+    const markOffline = () => setOnline(false);
+    addEventListener('online', markOnline);
+    addEventListener('offline', markOffline);
+    return () => { removeEventListener('online', markOnline); removeEventListener('offline', markOffline); };
   }, []);
   useEffect(() => { document.title = `${viewTitle} | CoNote`; }, [viewTitle]);
   useLayoutEffect(() => {
@@ -679,6 +687,7 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
             aria-label={menuLabel} title={menuLabel} onClick={() => narrow ? setOverlay(drawerOpen ? null : 'navigation') : setCollapsed(value => !value)}><Icon name="panel" /></button>
           <div className="workspace-location"><span>Workspace</span><b>{ws?.name || 'CoNote'}</b></div>
           <NotificationsBell controller={notifications} onOpen={openNotification} onViewAll={() => go('/notifications')} />
+          {!online && <span className="offline-status" role="status" aria-live="polite">Offline · page data and saving need a connection</span>}
           <button className="icon-button workspace-search" disabled={!ws} aria-label="Search" title="Search" onClick={openSearch} aria-keyshortcuts="Control+K Meta+K"><Icon name="search" /></button>
         </header>
         <main className="main" id="workspace-content" ref={mainRef} tabIndex={-1}>

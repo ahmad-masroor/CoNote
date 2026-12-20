@@ -1,0 +1,13 @@
+{
+  "name": "CoNote",
+  "short_name": "CoNote",
+  "description": "Your team's brain, without the noise.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f3ecdc",
+  "theme_color": "#f3ecdc",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
