@@ -9,6 +9,7 @@ import { EmptyState, ErrorBoundary, Skeleton, ToastProvider, useToast } from './
 import { NotificationsBell, NotificationsPage, useNotifications } from './Notifications';
 import PublicSharePage from './PublicSharePage';
 import TrashPage from './TrashPage';
+import SettingsPage from './SettingsPage';
 import { matchRoute, type RouteMatch } from './route';
 import { Dialog, Icon } from './workspaceUI';
 
@@ -264,7 +265,7 @@ function Import({ tree }) {
   );
 }
 
-function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => void }) {
+function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; signOut: () => void; onUserUpdated: (user: UserSummary) => void }) {
   const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null), [selectedId, setSelectedId] = useState('');
   const [workspaceError, setWorkspaceError] = useState(''), [workspaceAttempt, retryWorkspaces] = useState(0);
   const [treeView, setTreeView] = useState<{ workspaceId: string; pages?: PageTreeNode[]; error?: string } | null>(null);
@@ -534,6 +535,7 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
       <nav className="workspace-links" aria-label="Workspace sections">
         <a aria-current={route.name === 'overview' ? 'page' : undefined} href="#/" onClick={follow}><Icon name="overview" /> Overview</a>
         {ws && <a aria-current={route.name === 'members' ? 'page' : undefined} href="#/members" onClick={follow}><Icon name="people" /> Members</a>}
+        {ws && <a aria-current={route.name === 'settings' ? 'page' : undefined} href="#/settings" onClick={follow}><Icon name="settings" /> Settings</a>}
         {canEdit && <a aria-current={route.name === 'import' ? 'page' : undefined} href="#/import" onClick={follow}><Icon name="import" /> Chat import</a>}
         {ws && <a aria-current={route.name === 'trash' ? 'page' : undefined} href="#/trash" onClick={follow}><Icon name="trash" /> Trash</a>}
       </nav>
@@ -585,7 +587,8 @@ function WorkspaceApp({ user, signOut }: { user: UserSummary; signOut: () => voi
                 <DatabasePage key={ws.id+route.path} id={route.params.id} viewId={route.params.viewId} rowId={route.params.rowId}
                   {...{ws,user,dirty,socket,go}} />
               </Suspense>
-            : route.name === 'settings' ? <PendingView route={route} />
+            : route.name === 'settings' ? <SettingsPage key={ws.id} user={user} workspace={ws} onUserUpdated={onUserUpdated}
+                onWorkspaceUpdated={updated => setWorkspaces(list => list?.map(item => item.id === updated.id ? updated : item) ?? [updated])} />
             : route.name === 'notFound' ? <NotFound path={route.path} />
             : !currentTree?.pages ? <LoadingPages treeView={currentTree} />
             : <Dashboard tree={tree} newPage={canEdit ? newPage : undefined} />}
@@ -612,7 +615,7 @@ export default function App() {
       <ToastProvider>
         {user === undefined ? <div className="splash">Opening CoNote...</div>
           : !user ? <SignedOutView onAuth={setUser} />
-          : <WorkspaceApp key={user.id} user={user} signOut={signOut} />}
+          : <WorkspaceApp key={user.id} user={user} signOut={signOut} onUserUpdated={setUser} />}
       </ToastProvider>
     </ErrorBoundary>
   );
