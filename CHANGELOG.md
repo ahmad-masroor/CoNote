@@ -8,11 +8,13 @@
 - A local, extractive Key takeaways action for saved page content.
 - Page-level width/font preferences, nested breadcrumbs with sibling navigation, and four built-in starter page templates.
 - An installable PWA shell with a bounded static asset cache and offline connection status.
+- Per-message review selection for pasted chat transcripts before import.
 - A Phase 5–7 status note documenting implemented features, verification, saved design decisions, and remaining work.
 
 ### Security and deployment
 
 - Page cover and user avatar URLs accept only HTTP(S) schemes.
+- Vercel now serves a content security policy and related browser security headers; embedded frames are limited to the supported video hosts.
 - Deployment guidance documents the same-site refresh cookie setup and the GridFS storage limit on MongoDB Atlas M0.
 
 ### Verification
