@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { Workspace, WorkspaceMember, WorkspaceRole } from '@conote/contracts';
 import { api } from './api';
 import { canChangeMemberRole, canRemoveMember, roleChoices } from './membersLogic';
+import InviteLinks from './InviteLinks';
 import './members.css';
 
 export default function Members({ workspace, currentUserId }: { workspace: Workspace; currentUserId: string }) {
@@ -92,6 +93,7 @@ export default function Members({ workspace, currentUserId }: { workspace: Works
         </select></label>
         <button className="btn dark" disabled={busy || !members}>{busy ? 'Adding...' : 'Add teammate'}</button>
       </form>}
+      {canAdd && <InviteLinks workspace={workspace} />}
       {feedback && <p className={feedback.error ? 'err' : 'dim'} role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
       <div className="rowhead">
         <h2>Workspace members</h2>
