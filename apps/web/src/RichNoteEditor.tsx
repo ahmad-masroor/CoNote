@@ -16,6 +16,7 @@ import type { EditorProps } from './Editor';
 import NoteFormatting from './NoteFormatting';
 import PageMenu from './PageMenu';
 import { safeWebImageUrl } from './pageDisplay';
+import { extractTakeaways, formatTakeaways } from './takeaways';
 import VersionHistoryDialog from './VersionHistory';
 import type { SavedNoteBlock } from './noteChanges';
 import { fromNoteDocument, noteIds, noteSchema, toNoteDocument, type NoteBlock } from './noteDocument';
@@ -200,6 +201,7 @@ function NoteSurface({ page, rowTitle, initial, pageId, ws, user, dirty, socket,
   useEffect(() => { if (rowTitle !== undefined) setTitle(rowTitle); }, [rowTitle]);
   const [phase, setPhase] = useState<NoteSaveState>({ phase: 'saved' });
   const [statusError, setStatusError] = useState('');
+  const [takeawaysBusy, setTakeawaysBusy] = useState(false);
   const [syncError, setSyncError] = useState('');
   const [live, setLive] = useState('Offline');
   const [people, setPeople] = useState<UserPresence[]>([]);
@@ -464,6 +466,21 @@ function NoteSurface({ page, rowTitle, initial, pageId, ws, user, dirty, socket,
     catch (error) { setStatusError(error.message); }
   }
 
+  async function createTakeaways() {
+    if (ro || phase.phase !== 'saved' || dirty.current || takeawaysBusy) return;
+    setTakeawaysBusy(true);
+    setStatusError('');
+    try {
+      const blocks = await api.get<Block[]>(`/pages/${pageId}/blocks`);
+      const items = extractTakeaways(blocks.map(block => block.content).join('\n'));
+      if (!items.length) { setStatusError('Add a few complete sentences before creating key takeaways.'); return; }
+      await api.post(`/pages/${pageId}/blocks`, { type: 'callout', content: formatTakeaways(items), properties: { calloutType: 'info' } });
+      await sync.current?.refresh();
+      notify('Key takeaways added as a callout.');
+    } catch (error) { setStatusError(error.message); }
+    finally { setTakeawaysBusy(false); }
+  }
+
   const activeView = view && !view.isDestroyed ? view : null;
   const current = activeView && atBlock(activeView.state).block;
   const query = !ro && activeView && slashQuery(activeView);
@@ -480,6 +497,7 @@ function NoteSurface({ page, rowTitle, initial, pageId, ws, user, dirty, socket,
         onPageMetadataChange={metadata => setPageMeta({ icon: metadata.icon ?? null, coverUrl: metadata.coverUrl ?? null })}
         workspace={ws} user={user} socket={socket} go={go} canWrite={!ro} />
       <button type="button" className="btn ghost" onClick={() => setHistoryOpen(true)}>History</button>
+      {!ro && <button type="button" className="btn ghost" disabled={takeawaysBusy || phase.phase !== 'saved'} onClick={() => void createTakeaways()}>{takeawaysBusy ? 'Creating takeaways…' : 'Key takeaways'}</button>}
       <button type="button" className="btn ghost comment-toggle" aria-expanded={commentsOpen} aria-controls="comments-panel"
         onClick={() => setCommentsOpen(open => !open)}>
         {commentsOpen ? 'Hide comments' : 'Comments'}

@@ -11,6 +11,7 @@ import { legacyEditable, blockSaveStatus, blockWithDraft, createBlockDrafts, typ
 import { expectedEditorLength, readEditorText } from './editorText';
 import { createPageBlocks } from './pageBlocks';
 import { YjsEditor, type YjsPresenceUser } from './yjs-editor';
+import { extractTakeaways, formatTakeaways } from './takeaways';
 const RichNoteEditor = lazy(() => import('./RichNoteEditor'));
 
 const TYPES: [BlockT['type'], string][] = [['paragraph', 'Text'], ['heading_1', 'Heading 1'], ['heading_2', 'Heading 2'], ['heading_3', 'Heading 3'], ['bullet_list', 'Bulleted list'], ['numbered_list', 'Numbered list'], ['checklist', 'To-do'], ['code_block', 'Code'], ['quote', 'Quote'], ['callout', 'Callout'], ['divider', 'Divider']];
@@ -159,6 +160,7 @@ function LegacyEditor({ pageId, rowTitle, ws, user, go, dirty, socket, commentCo
   const [drafts, setDrafts] = useState<ReadonlyMap<string, BlockDraft>>(new Map());
   const [composingBlock, setComposingBlock] = useState<BlockT | null>(null);
   const [adding, setAdding] = useState(false);
+  const [takeawaysBusy, setTakeawaysBusy] = useState(false);
   const [known] = useState(() => createPageBlocks(pageId, ws.id));
   const composing = useRef<BlockT | null>(null);
   const doc = useRef<HTMLElement>(null);
@@ -178,6 +180,19 @@ function LegacyEditor({ pageId, rowTitle, ws, user, go, dirty, socket, commentCo
     if (!known.apply(block, removed)) return;
     if (removed) saves.deleted(block.id);
     setBlocks(sort(known.list()));
+  };
+
+  const createTakeaways = async () => {
+    if (ro || takeawaysBusy || drafts.size || composingBlock) return;
+    setTakeawaysBusy(true);
+    try {
+      const content = formatTakeaways(extractTakeaways(blocks.map(block => block.content).join('\n')));
+      if (!content.includes('\n• ')) { setNote('Add a few complete sentences before creating key takeaways.'); return; }
+      const created = await api.post<BlockT>(`/pages/${pageId}/blocks`, { type: 'callout', content, properties: { calloutType: 'info' } });
+      apply(created);
+      notify('Key takeaways added as a callout.');
+    } catch (error) { setNote(error.message); }
+    finally { setTakeawaysBusy(false); }
   };
   const [saves] = useState(() => createBlockDrafts(
     (id, body) => api.patch<BlockT>(`/blocks/${id}`, body),
@@ -446,6 +461,7 @@ function LegacyEditor({ pageId, rowTitle, ws, user, go, dirty, socket, commentCo
         onPageMetadataChange={metadata => setPage(current => current ? { ...current, ...metadata } : current)}
         workspace={ws} user={user} socket={socket} go={go} canWrite={!ro} />
       <button type="button" className="btn ghost" onClick={() => setHistoryOpen(true)}>History</button>
+      {!ro && <button type="button" className="btn ghost" disabled={takeawaysBusy || drafts.size > 0 || !!composingBlock} onClick={() => void createTakeaways()}>{takeawaysBusy ? 'Creating takeaways…' : 'Key takeaways'}</button>}
       <button type="button" className="btn ghost comment-toggle" aria-expanded={commentsOpen} aria-controls="comments-panel"
         onClick={() => setCommentsOpen(open => !open)}>
         {commentsOpen ? 'Hide comments' : 'Comments'}
