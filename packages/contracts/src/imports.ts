@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { BlockSchema } from './blocks.js';
+import { PaginationMetaSchema, PaginationQuerySchema } from './api.js';
 
 export const ImportSourceTypeSchema = z.enum(['chatgpt', 'claude', 'gemini', 'markdown']);
 export type ImportSourceType = z.infer<typeof ImportSourceTypeSchema>;
@@ -19,6 +20,15 @@ export const ImportRecordSchema = z.object({
 });
 
 export type ImportRecord = z.infer<typeof ImportRecordSchema>;
+
+export const ListPageImportsQuerySchema = PaginationQuerySchema.pick({ page: true, limit: true }).strict();
+export type ListPageImportsQuery = z.infer<typeof ListPageImportsQuerySchema>;
+
+export const PageImportsResponseSchema = z.object({
+  items: z.array(ImportRecordSchema),
+  pagination: PaginationMetaSchema
+});
+export type PageImportsResponse = z.infer<typeof PageImportsResponseSchema>;
 
 export const ImportBlocksResultSchema = z.object({
   importRecord: ImportRecordSchema,
