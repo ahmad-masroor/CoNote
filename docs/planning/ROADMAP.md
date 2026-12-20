@@ -5,6 +5,8 @@ This roadmap breaks down the development of CoNote into incremental, reviewable 
 > [!NOTE]
 > Features are marked completed only when their production code, tests, and integration have passed verification. Documentation alone does not mark a phase complete.
 
+> The original sprint checklist below is historical and predates the React editor and later Phase 1–4 work. For the current branch status, see `docs/planning/AGENT_RECON.md` and `docs/features/PHASE_5_7_STATUS.md`.
+
 ---
 
 ## Milestone Overview
@@ -90,3 +92,9 @@ Typed databases, six shared views, row pages, CSV and Markdown export, CSV impor
 ## Phase 4 local delivery
 
 The current upgrade plan uses phase 4 for editor extensions. See PHASE_4_EDITOR.md for the rich blocks, attachments and links. See PHASE_3_DATABASES.md for phase 3. Historical sprint numbers above refer to the original backend plan.
+
+## Current final-features branch status (2026-12-20)
+
+Phase 5 has partial UI delivery: profile/workspace settings, membership role controls, theme modes, command palette actions, page icon/cover controls, keyboard shortcut help, and local sidebar favorites/recents/collapse persistence. Phase 5 remains incomplete; templates, page-tree drag/reorder, breadcrumbs, server-synced preferences, onboarding, and the accessibility walkthrough are still outstanding.
+
+Phases 6 and 7 remain incomplete. The non-LLM decision and no-Playwright decision are recorded in ADR-008. See `docs/features/PHASE_5_7_STATUS.md` for the remaining items and current verification results.

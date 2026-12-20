@@ -1,0 +1,40 @@
+# Phase 5–7 delivery status
+
+This note records the verified implementation state on `final-features` as of 2026-12-20. It is a progress report, not a claim that Phases 5–7 are complete.
+
+## Delivered in this checkout
+
+- Profile and workspace settings use existing API endpoints. Owners can archive a workspace; members can edit their own profile. Workspace member roles and membership removal are managed in the Members view.
+- Light, dark, and system theme modes use local browser preferences and existing design tokens.
+- The command palette includes page creation, member management, trash, settings, theme actions, and recently edited pages. A keyboard help dialog is available with `?` and from the sidebar.
+- Pages support icon and cover editing. Cover URLs are restricted to HTTP(S), and the web renderer rejects unsafe historical values.
+- Sidebar favorites, recent pages, and collapsed page groups persist in local storage scoped by user ID and workspace ID. These preferences do not sync between devices.
+- Existing product areas include comments, notifications, sharing, trash, version history, database views, attachments, page links, and Markdown/chat import; see the Phase 1–4 feature notes for details.
+- The default AI choice is extractive/local and no model provider is configured. No Playwright dependency was added. The rationale and revisit triggers are in ADR-008 of `docs/planning/DECISIONS.md`.
+
+## Still outstanding from the brief
+
+### Phase 5
+
+- Server-synced page favorites/recents and collapse preferences; page tree drag/reorder; breadcrumbs with sibling navigation; page full-width/font settings and last-editor display.
+- Workspace page templates, save-as-template, onboarding tour, invite lifecycle polish, and notification preferences.
+- A broader accessibility and phone-width pass remains necessary.
+
+### Phase 6
+
+- Chat import provenance badges, transcript display, message selection/review, and fixtures from current real provider exports.
+- Notion/Markdown ZIP import with media and a skipped-items report.
+- Key-takeaway generation and flashcards/quizzes, activity feed, and offline PWA caching remain unimplemented. Any future model provider must follow ADR-008 and the original explicit-click/feature-flag requirements.
+
+### Phase 7
+
+- Complete route authorization matrix and abuse tests, XSS/CSP review, and documented two-browser realtime verification.
+- Screen-reader/keyboard/contrast walkthrough, responsive checks, and 1,000-block/large-database performance checks.
+- Final release checklist, screenshot capture, and complete docs reconciliation remain outstanding.
+
+## Verification performed
+
+- `npm run typecheck`: passed.
+- `npm test`: passed (117 API tests and 54 web tests).
+- `npm run build`: passed. Vite reports existing removable PURE-comment warnings in the bundled Zod source.
+- Manual browser verification, two-session collaboration verification, and a release accessibility audit were not performed in this pass.
