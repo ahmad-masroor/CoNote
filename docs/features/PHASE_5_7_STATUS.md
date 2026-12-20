@@ -11,6 +11,7 @@ This note records the verified implementation state on `final-features` as of 20
 - Sidebar favorites, recent pages, and collapsed page groups persist in local storage scoped by user ID and workspace ID. These preferences do not sync between devices.
 - Existing product areas include comments, notifications, sharing, trash, version history, database views, attachments, page links, and Markdown/chat import; see the Phase 1–4 feature notes for details.
 - The default AI choice is extractive/local and no model provider is configured. No Playwright dependency was added. The rationale and revisit triggers are in ADR-008 of `docs/planning/DECISIONS.md`.
+- Page editors offer a user-triggered local extractive **Key takeaways** action that appends a callout; it makes no external model or network request and waits for saved edits.
 
 ## Still outstanding from the brief
 
@@ -24,7 +25,7 @@ This note records the verified implementation state on `final-features` as of 20
 
 - Chat import provenance badges, transcript display, message selection/review, and fixtures from current real provider exports.
 - Notion/Markdown ZIP import with media and a skipped-items report.
-- Key-takeaway generation and flashcards/quizzes, activity feed, and offline PWA caching remain unimplemented. Any future model provider must follow ADR-008 and the original explicit-click/feature-flag requirements.
+- Flashcards/quizzes, activity feed, and offline PWA caching remain unimplemented. Any future model provider must follow ADR-008 and the original explicit-click/feature-flag requirements.
 
 ### Phase 7
 
@@ -35,7 +36,7 @@ This note records the verified implementation state on `final-features` as of 20
 ## Verification performed
 
 - `npm run typecheck`: passed.
-- `npm test`: passed (117 API tests and 54 web tests).
+- `npm test`: passed (117 API tests and 57 web tests).
 - `npm run build`: passed. Vite reports existing removable PURE-comment warnings in the bundled Zod source.
 - `npm run test:integration`: passed against a temporary local MongoDB 7 replica set (46 tests across 10 files).
 - Manual browser verification, two-session collaboration verification, and a release accessibility audit were not performed in this pass.
