@@ -53,6 +53,8 @@ export async function downloadFile(path: string): Promise<{ blob: Blob; fileName
   return { blob: await res.blob(), fileName: match?.[1]?.trim() || null };
 }
 
+export const serverReachable = () => fetch(`${ORIGIN}/health`, { cache: 'no-store' }).then(() => true, () => false);
+
 export function refresh() {
   refreshing ||= call('/auth/refresh', { method: 'POST' }, false)
     .then(j => { setSession(j.data.accessToken); return j.data; })
@@ -95,6 +97,13 @@ export function connectSocket() {
   return client;
 }
 export function closeSocket() { socket?.disconnect(); socket = null; }
+
+export async function uploadZip(workspaceId: string, file: File): Promise<import('@conote/contracts').ZipImportReport> {
+  const response = await rawFetch(`/workspaces/${workspaceId}/import-zip`, {
+    method: 'POST', body: file, headers: { 'Content-Type': 'application/zip' }
+  });
+  return (await response.json()).data;
+}
 
 export async function uploadFile(pageId:string,file:File):Promise<import('@conote/contracts').Attachment>{
   if(file.size>5*1024*1024)throw new Error('Choose a file up to 5 MB.');
