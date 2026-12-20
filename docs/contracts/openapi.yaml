@@ -268,24 +268,6 @@ paths:
         '200':
           description: Updated user profile
 
-  /api/v1/users/search:
-    get:
-      summary: Search users by email or name
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: email
-          in: query
-          schema:
-            type: string
-        - name: q
-          in: query
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Matching user summaries
-
   /api/v1/workspaces:
     get:
       summary: List workspaces for the authenticated user
@@ -519,6 +501,62 @@ paths:
       responses:
         '200':
           description: Page restored
+
+  /api/v1/pages/{id}/duplicate:
+    post:
+      summary: Duplicate a page and optionally its sub-pages
+      description: Copies beside the original (or into `parentPageId`). Limits are 100 pages, 2,000 blocks, and max nesting depth 8.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                includeChildren:
+                  type: boolean
+                  default: false
+                parentPageId:
+                  type: string
+                  nullable: true
+                title:
+                  type: string
+                  maxLength: 200
+      responses:
+        '201':
+          description: Duplicated page result `{ page, pagesCreated, blocksCreated }`
+        '400':
+          description: '`DUPLICATE_LIMIT_EXCEEDED` or `MAX_PAGE_DEPTH_EXCEEDED`'
+        '403':
+          description: Guest or non-member cannot duplicate
+
+  /api/v1/pages/{id}/permanent:
+    delete:
+      summary: Permanently delete a trashed page subtree (owner/admin)
+      description: Requires `MANAGE_SETTINGS`. Cascades blocks, comments, share links, versions, notifications, import records, chat import records, and batch receipts.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: '`{ deleted: true, pageId, deletedPages, deletedBlocks }`'
+        '400':
+          description: Page is active (`PAGE_NOT_DELETED`)
+        '403':
+          description: Owner/admin required
 
   /api/v1/pages/{id}/blocks:
     get:
@@ -815,6 +853,84 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
 
+  /api/v1/pages/{id}/comments:
+    get:
+      summary: List threaded comments for a page
+      description: Returns all comments for the page ordered by creation time, including replies (one level deep). Optional `includeResolved=false` hides resolved threads and their replies. `meta` contains `{ unresolvedThreads, total }`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: includeResolved
+          in: query
+          schema:
+            type: string
+            enum: ['true', 'false']
+            default: 'true'
+      responses:
+        '200':
+          description: Comments array with unresolved thread metadata
+
+  /api/v1/workspaces/{id}/comments/unresolved-counts:
+    get:
+      summary: Count unresolved comment threads per page in a workspace
+      description: 'Counts root comments (`parentId: null`) that are not resolved, grouped by page.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Map of page ID to unresolved thread count
+
+  /api/v1/pages/{id}/yjs-ticket:
+    post:
+      summary: Issue a single-use Yjs WebSocket ticket for a page room
+      description: Returns a 30-second, single-use, in-memory ticket bound to the authenticated user and page. The client passes it as `?ticket=` when upgrading `/yjs/<pageId>`. Never use long-lived tokens in WebSocket URLs.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Ticket and ISO expiry timestamp
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    required: [ticket, expiresAt]
+                    properties:
+                      ticket:
+                        type: string
+                      expiresAt:
+                        type: string
+                        format: date-time
+        '400':
+          description: Invalid page ID (`VALIDATION_ERROR`)
+        '401':
+          description: Missing or invalid access token
+        '403':
+          description: Not a member of the page's workspace
+        '404':
+          description: Page not found or deleted
+
   /api/v1/blocks/{id}/comments:
     get:
       summary: List comments for a block
@@ -831,7 +947,8 @@ paths:
         '200':
           description: Ordered list of block comments
     post:
-      summary: Add a comment to a block
+      summary: Add a comment or reply to a block thread
+      description: Replies are one level deep; replying to a reply attaches the new comment to the thread root. Mentions are explicit user IDs validated against workspace membership (400 `INVALID_MENTIONS` otherwise). Returns 403 for guests.
       security:
         - bearerAuth: []
       parameters:
@@ -852,9 +969,21 @@ paths:
                 content:
                   type: string
                   maxLength: 2000
+                parentId:
+                  type: string
+                  nullable: true
+                  description: Comment being replied to; server resolves replies-to-replies to the thread root
+                mentions:
+                  type: array
+                  maxItems: 20
+                  description: Workspace member user IDs mentioned by this comment
+                  items:
+                    type: string
       responses:
         '201':
           description: Comment created and notifications dispatched
+        '400':
+          description: Invalid mention IDs or non-member mentioned user (`INVALID_MENTIONS`)
 
   /api/v1/comments/{id}:
     patch:
@@ -913,7 +1042,7 @@ paths:
           description: Active share links
     post:
       summary: Create a page share link (owner/admin only)
-      description: Requires `MANAGE_SETTINGS` workspace permission (`owner` or `admin`).
+      description: 'Requires `MANAGE_SETTINGS` (`owner`/`admin`). Two modes: public read-only (`isPublic: true`) or workspace members only (`isPublic: false`). `permission` is reserved for compatibility and ignored; the UI only creates `view` links.'
       security:
         - bearerAuth: []
       parameters:
@@ -932,20 +1061,40 @@ paths:
                 permission:
                   type: string
                   enum: [view, comment, edit]
+                  description: Reserved and ignored (compatibility only)
                 isPublic:
                   type: boolean
+                  description: '`true` = public read-only; `false` = workspace members only'
                 expiresAt:
                   type: string
                   format: date-time
                   nullable: true
       responses:
         '201':
-          description: Share link created
+          description: Share link created (emits `server:share_links_updated`)
+
+  /api/v1/pages/{id}/access:
+    get:
+      summary: List workspace members and active share links for a page (owner/admin only)
+      description: Requires `MANAGE_SETTINGS`; members/guests receive 403.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: '`{ pageId, workspaceId, members, shareLinks }`'
+        '403':
+          description: Owner/admin required
 
   /api/v1/share-links/{token}:
     get:
       summary: Retrieve shared page via token (strictly read-only)
-      description: Public share links (`isPublic: true`) allow anonymous READ-ONLY retrieval. Private links require Bearer auth and workspace membership. Comments, block edits, and Socket.IO writes always require authenticated workspace membership.
+      description: 'Rate-limited per IP (`SHARE_LINK_RATE_LIMIT_*`, default 60 per 15 minutes). Public links (`isPublic: true`) allow anonymous READ-ONLY retrieval; workspace-members-only links (`isPublic: false`) require Bearer auth + workspace membership. `permission` values comment/edit are reserved and ignored; all writes require an authenticated workspace member.'
       parameters:
         - name: token
           in: path
@@ -957,6 +1106,44 @@ paths:
           description: Shared page metadata and blocks returned (read-only)
         '401':
           description: Private share link requested without authentication
+        '403':
+          description: Authenticated user is not a member of the source workspace
+        '404':
+          description: Revoked or unknown share token (`SHARE_LINK_NOT_FOUND`)
+        '410':
+          description: Share link expired (`SHARE_LINK_EXPIRED`)
+        '429':
+          description: Too many share link token lookups (`RATE_LIMIT_EXCEEDED`)
+
+  /api/v1/share-links/{token}/duplicate:
+    post:
+      summary: Duplicate a shared page into the caller's workspace
+      description: Requires Bearer auth and edit access in the target workspace; private source links also require source workspace membership.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [workspaceId]
+              properties:
+                workspaceId:
+                  type: string
+      responses:
+        '201':
+          description: '`{ page, pagesCreated, blocksCreated }`'
+        '401':
+          description: Authentication required
+        '403':
+          description: No edit access to target workspace or private source link access
         '410':
           description: Share link expired (`SHARE_LINK_EXPIRED`)
 
@@ -1013,6 +1200,8 @@ paths:
       responses:
         '201':
           description: Snapshot created
+        '409':
+          description: Manual/named version limit reached (`VERSION_LIMIT_REACHED`; max 100 per page)
 
   /api/v1/versions/{id}:
     get:
@@ -1027,11 +1216,42 @@ paths:
             type: string
       responses:
         '200':
-          description: Snapshot detail returned
+          description: Snapshot detail returned including optional author, isPreRestore, and blocksData
+    patch:
+      summary: Rename a version snapshot
+      description: Member+ can name a version. A named automatic snapshot becomes exempt from retention pruning.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+      responses:
+        '200':
+          description: Renamed snapshot summary
+        '403':
+          description: Guest or non-member cannot rename (`INSUFFICIENT_PERMISSIONS`/`FORBIDDEN`)
+        '409':
+          description: Naming an automatic snapshot would exceed the 100 manual/named version cap (`VERSION_LIMIT_REACHED`)
 
   /api/v1/pages/{id}/versions/{vId}/restore:
     post:
       summary: Restore page blocks to target version snapshot
+      description: 'Before overwriting the page, captures a pre-restore snapshot (`isPreRestore: true`, exempt from pruning). Broadcasts `server:block_applied` per block and `server:version_restored` with `actorId`.'
       security:
         - bearerAuth: []
       parameters:
@@ -1048,6 +1268,58 @@ paths:
       responses:
         '200':
           description: Page blocks restored to snapshot
+
+  /api/v1/workspaces/{id}/trash:
+    get:
+      summary: List trashed pages for a workspace
+      description: 'Paginated trashed root pages (with `descendantCount`). Lazily purges pages deleted more than 30 days ago in bounded, idempotent batches (50 per batch, up to 4 batches per call). Any workspace member including guests may read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        '200':
+          description: Paginated trashed pages with `meta`
+        '403':
+          description: Not a workspace member
+    delete:
+      summary: Empty workspace trash (owner/admin)
+      description: 'Permanently deletes trashed pages in bounded batches. Returns `{ deletedPages, deletedBlocks, hasMore }`; repeat if `hasMore` is true. Idempotent.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Empty trash result
+        '403':
+          description: Owner/admin required
 
   /api/v1/workspaces/{id}/search:
     get:
@@ -1090,6 +1362,53 @@ paths:
           description: Transcript imported into sanitized blocks
         '413':
           description: Payload exceeds MAX_IMPORT_FILE_SIZE_BYTES (`PAYLOAD_TOO_LARGE`)
+
+  /api/v1/pages/{id}/import-records:
+    get:
+      summary: List paginated import provenance records for a page
+      description: Requires authenticated workspace page view access; workspace guests may read provenance but non-members may not.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Import records and pagination metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum: [true]
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ImportRecord'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '403':
+          description: Insufficient workspace or page access
+        '404':
+          description: Page not found
 
   /api/v1/pages/{id}/import-markdown:
     post:
@@ -1140,6 +1459,7 @@ paths:
   /api/v1/notifications:
     get:
       summary: List notifications for the authenticated user
+      description: Paginated notifications with `meta.unreadCount`, optional `unreadOnly`. Notification DTOs include optional `blockId` and `commentId` for deep-linking to the comment thread.
       security:
         - bearerAuth: []
       responses:
@@ -1170,6 +1490,641 @@ paths:
         '200':
           description: All notifications marked as read
 
+  /api/v1/workspaces/{id}/databases:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    get:
+      summary: List active or trashed databases
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: List active or trashed databases
+        "403":
+          description: Insufficient permissions
+      parameters:
+        - in: query
+          name: trash
+          schema:
+            type: string
+    post:
+      summary: Create a database
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Create a database
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: "#/components/schemas/Database"
+        "403":
+          description: Insufficient permissions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDatabaseRequest"
+  /api/v1/databases/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Read rows and saved views
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Read rows and saved views
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: "#/components/schemas/DatabaseResult"
+        "403":
+          description: Insufficient permissions
+      parameters:
+        - in: query
+          name: viewId
+          schema:
+            type: string
+        - in: query
+          name: cursor
+          schema:
+            type: string
+        - in: query
+          name: page
+          schema:
+            type: integer
+        - in: query
+          name: limit
+          schema:
+            type: integer
+    patch:
+      summary: Update database properties
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Update database properties
+        "403":
+          description: Insufficient permissions
+    delete:
+      summary: Move database to trash
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Move database to trash
+        "403":
+          description: Insufficient permissions
+  /api/v1/databases/{id}/restore:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Restore a database
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Restore a database
+        "403":
+          description: Insufficient permissions
+  /api/v1/databases/{id}/permanent:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    delete:
+      summary: Permanently delete a trashed database
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Permanently delete a trashed database
+        "403":
+          description: Insufficient permissions
+  /api/v1/databases/{id}/rows:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Add a page-backed row
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Add a page-backed row
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: "#/components/schemas/DatabaseRow"
+        "403":
+          description: Insufficient permissions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDatabaseRowRequest"
+  /api/v1/databases/{id}/rows/{rowId}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: rowId
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Read row and database
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Read row and database
+        "403":
+          description: Insufficient permissions
+    patch:
+      summary: Update row with version check
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Update row with version check
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: "#/components/schemas/DatabaseRow"
+        "403":
+          description: Insufficient permissions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateDatabaseRowRequest"
+    delete:
+      summary: Remove a row
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Remove a row
+        "403":
+          description: Insufficient permissions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RowDelete"
+  /api/v1/databases/{id}/views:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Save a database view
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Save a database view
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: "#/components/schemas/DatabaseView"
+        "403":
+          description: Insufficient permissions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDatabaseViewRequest"
+  /api/v1/databases/{id}/views/{viewId}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: viewId
+        required: true
+        schema:
+          type: string
+    patch:
+      summary: Update view settings
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Update view settings
+        "403":
+          description: Insufficient permissions
+    delete:
+      summary: Remove a view
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Remove a view
+        "403":
+          description: Insufficient permissions
+
+  /api/v1/pages/{id}/files:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Upload a file
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary, maxLength: 5242880 }
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Upload a file
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: "#/components/schemas/Attachment"
+        "403":
+          description: Insufficient permissions
+  /api/v1/pages/{id}/files/{fileId}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: fileId
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Download a workspace attachment
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Download a workspace attachment
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "403":
+          description: Insufficient permissions
+  /api/v1/pages/{id}/backlinks:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    get:
+      summary: List active pages linking here
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: List active pages linking here
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: "#/components/schemas/Backlinks"
+        "403":
+          description: Insufficient permissions
+
+  /api/v1/workspaces/{id}/activity:
+    get:
+      summary: Recent workspace activity (any member)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/workspaces/{id}/board:
+    get:
+      summary: Page cards for the board, with preview text and last editor (any member; database row pages excluded; capped at 300)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: Not a workspace member
+  /api/v1/workspaces/{id}/board-layout:
+    get:
+      summary: Your private board spaces for this workspace (any member)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    put:
+      summary: Replace your board spaces (any member; at most 20 spaces, a page in one space only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sections]
+              properties:
+                sections:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [id, title, color, pageIds]
+                    properties:
+                      id:
+                        type: string
+                      title:
+                        type: string
+                        maxLength: 60
+                      color:
+                        type: string
+                        enum: [clay, moss, sky, plum, amber, slate]
+                      pageIds:
+                        type: array
+                        maxItems: 300
+                        items:
+                          type: string
+      responses:
+        '200':
+          description: Saved
+        '400':
+          description: Invalid layout
+        '403':
+          description: Not a workspace member
+  /api/v1/workspaces/{id}/templates:
+    get:
+      summary: List workspace page templates (any member)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Save a page template (owner, admin, member)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Success
+  /api/v1/workspaces/{id}/templates/{childId}:
+    delete:
+      summary: Delete a template (its creator, owner or admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: childId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/workspaces/{id}/invites:
+    get:
+      summary: List pending invites (owner or admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Create or replace an invite link; the token is returned once
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Success
+  /api/v1/workspaces/{id}/invites/{childId}:
+    delete:
+      summary: Revoke an invite (owner or admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: childId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/workspaces/{id}/import-zip:
+    post:
+      summary: Import a Notion or Markdown ZIP (application/zip, 10 MB)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Success
+  /api/v1/invites/accept:
+    post:
+      summary: Accept an invite as the invited email
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/users/me/notification-preferences:
+    get:
+      summary: Read my notification preferences
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update my notification preferences
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/pages/{id}/last-edit:
+    get:
+      summary: Who last edited the page
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/pages/{id}/import-ai-chat/preview:
+    post:
+      summary: Parse a chat export without saving it
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/pages/{id}/import-records/{recordId}/transcript:
+    get:
+      summary: Original chat transcript of an import
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: recordId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
 components:
   securitySchemes:
     bearerAuth:
@@ -1182,6 +2137,787 @@ components:
       name: conote_refresh_token
 
   schemas:
+    ImportRecord:
+      type: object
+      properties:
+        id:
+          type: string
+        pageId:
+          type: string
+        workspaceId:
+          type: string
+        sourceType:
+          type: string
+          enum: [chatgpt, claude, gemini, markdown]
+        originalFileName:
+          type: string
+          maxLength: 200
+        blocksCreated:
+          type: integer
+          minimum: 0
+        importedBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, pageId, workspaceId, sourceType, originalFileName, blocksCreated, importedBy, createdAt]
+    PaginationMeta:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+        total:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+        hasMore:
+          type: boolean
+      required: [page, limit, total, totalPages, hasMore]
+    Attachment:
+      type: object
+      properties:
+        id:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        mime:
+          type: string
+          enum:
+            - image/png
+            - image/jpeg
+            - image/gif
+            - image/webp
+            - application/pdf
+            - text/plain
+        size:
+          type: integer
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 5242880
+      required:
+        - id
+        - mime
+        - size
+    Backlinks:
+      type: array
+      items:
+        type: object
+        properties:
+          id:
+            type: string
+            pattern: ^[0-9a-f]{24}$
+          title:
+            type: string
+        required:
+          - id
+          - title
+    Database:
+      type: object
+      properties:
+        id:
+          type: string
+        columns:
+          minItems: 1
+          maxItems: 64
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+              name:
+                type: string
+                minLength: 1
+                maxLength: 100
+              type:
+                type: string
+                enum:
+                  - title
+                  - text
+                  - number
+                  - select
+                  - multi-select
+                  - status
+                  - date
+                  - checkbox
+                  - person
+                  - url
+                  - email
+                  - phone
+                  - created
+                  - edited
+              options:
+                maxItems: 100
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                      minLength: 1
+                      maxLength: 100
+                    color:
+                      type: string
+                      pattern: ^#[0-9a-f]{6}$
+                  required:
+                    - name
+                    - color
+            required:
+              - id
+              - name
+              - type
+            additionalProperties: false
+        workspaceId:
+          type: string
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        slug:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 1000
+        icon:
+          nullable: true
+          type: string
+          maxLength: 32
+        coverUrl:
+          nullable: true
+          type: string
+          maxLength: 2048
+          format: uri
+        orderIndex:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        isDeleted:
+          type: boolean
+        deletedAt:
+          nullable: true
+          type: string
+          format: date-time
+          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+        createdBy:
+          type: string
+        updatedBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+        updatedAt:
+          type: string
+          format: date-time
+          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+      required:
+        - id
+        - workspaceId
+        - name
+        - slug
+        - icon
+        - coverUrl
+        - orderIndex
+        - isDeleted
+        - deletedAt
+        - createdBy
+        - updatedBy
+        - createdAt
+        - updatedAt
+    DatabaseResult:
+      type: object
+      properties:
+        database:
+          type: object
+          properties:
+            id:
+              type: string
+            columns:
+              minItems: 1
+              maxItems: 64
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+                  name:
+                    type: string
+                    minLength: 1
+                    maxLength: 100
+                  type:
+                    type: string
+                    enum:
+                      - title
+                      - text
+                      - number
+                      - select
+                      - multi-select
+                      - status
+                      - date
+                      - checkbox
+                      - person
+                      - url
+                      - email
+                      - phone
+                      - created
+                      - edited
+                  options:
+                    maxItems: 100
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                          minLength: 1
+                          maxLength: 100
+                        color:
+                          type: string
+                          pattern: ^#[0-9a-f]{6}$
+                      required:
+                        - name
+                        - color
+                required:
+                  - id
+                  - name
+                  - type
+                additionalProperties: false
+            workspaceId:
+              type: string
+            name:
+              type: string
+              minLength: 1
+              maxLength: 200
+            slug:
+              type: string
+              minLength: 1
+              maxLength: 100
+            description:
+              type: string
+              maxLength: 1000
+            icon:
+              nullable: true
+              type: string
+              maxLength: 32
+            coverUrl:
+              nullable: true
+              type: string
+              maxLength: 2048
+              format: uri
+            orderIndex:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            isDeleted:
+              type: boolean
+            deletedAt:
+              nullable: true
+              type: string
+              format: date-time
+              pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+            createdBy:
+              type: string
+            updatedBy:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+              pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+            updatedAt:
+              type: string
+              format: date-time
+              pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+          required:
+            - id
+            - workspaceId
+            - name
+            - slug
+            - icon
+            - coverUrl
+            - orderIndex
+            - isDeleted
+            - deletedAt
+            - createdBy
+            - updatedBy
+            - createdAt
+            - updatedAt
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              databaseId:
+                type: string
+              pageId:
+                nullable: true
+                type: string
+              properties:
+                default: {}
+                type: object
+                additionalProperties: {}
+              orderKey:
+                type: string
+                minLength: 1
+                maxLength: 256
+              version:
+                type: integer
+                minimum: 0
+                maximum: 9007199254740991
+              isDeleted:
+                type: boolean
+              deletedAt:
+                nullable: true
+                type: string
+                format: date-time
+                pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+              createdBy:
+                type: string
+              updatedBy:
+                type: string
+              createdAt:
+                type: string
+                format: date-time
+                pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+              updatedAt:
+                type: string
+                format: date-time
+                pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+            required:
+              - id
+              - databaseId
+              - pageId
+              - orderKey
+              - version
+              - isDeleted
+              - deletedAt
+              - createdBy
+              - updatedBy
+              - createdAt
+              - updatedAt
+        views:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              databaseId:
+                type: string
+              name:
+                type: string
+                minLength: 1
+                maxLength: 200
+              type:
+                type: string
+                enum:
+                  - table
+                  - kanban
+                  - calendar
+                  - gallery
+                  - list
+                  - chart
+              config:
+                default: {}
+                type: object
+                additionalProperties: {}
+              orderIndex:
+                type: integer
+                minimum: 0
+                maximum: 9007199254740991
+              createdBy:
+                type: string
+              updatedBy:
+                type: string
+              createdAt:
+                type: string
+                format: date-time
+                pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+              updatedAt:
+                type: string
+                format: date-time
+                pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+            required:
+              - id
+              - databaseId
+              - name
+              - type
+              - orderIndex
+              - createdBy
+              - updatedBy
+              - createdAt
+              - updatedAt
+        nextCursor:
+          nullable: true
+          type: string
+        total:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+      required:
+        - database
+        - rows
+        - views
+        - nextCursor
+        - total
+    DatabaseRow:
+      type: object
+      properties:
+        id:
+          type: string
+        databaseId:
+          type: string
+        pageId:
+          nullable: true
+          type: string
+        properties:
+          default: {}
+          type: object
+          additionalProperties: {}
+        orderKey:
+          type: string
+          minLength: 1
+          maxLength: 256
+        version:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        isDeleted:
+          type: boolean
+        deletedAt:
+          nullable: true
+          type: string
+          format: date-time
+          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+        createdBy:
+          type: string
+        updatedBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+        updatedAt:
+          type: string
+          format: date-time
+          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+      required:
+        - id
+        - databaseId
+        - pageId
+        - orderKey
+        - version
+        - isDeleted
+        - deletedAt
+        - createdBy
+        - updatedBy
+        - createdAt
+        - updatedAt
+    DatabaseView:
+      type: object
+      properties:
+        id:
+          type: string
+        databaseId:
+          type: string
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        type:
+          type: string
+          enum:
+            - table
+            - kanban
+            - calendar
+            - gallery
+            - list
+            - chart
+        config:
+          default: {}
+          type: object
+          additionalProperties: {}
+        orderIndex:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        createdBy:
+          type: string
+        updatedBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+        updatedAt:
+          type: string
+          format: date-time
+          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+      required:
+        - id
+        - databaseId
+        - name
+        - type
+        - orderIndex
+        - createdBy
+        - updatedBy
+        - createdAt
+        - updatedAt
+    CreateDatabaseRequest:
+      type: object
+      properties:
+        columns:
+          minItems: 1
+          maxItems: 64
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+              name:
+                type: string
+                minLength: 1
+                maxLength: 100
+              type:
+                type: string
+                enum:
+                  - title
+                  - text
+                  - number
+                  - select
+                  - multi-select
+                  - status
+                  - date
+                  - checkbox
+                  - person
+                  - url
+                  - email
+                  - phone
+                  - created
+                  - edited
+              options:
+                maxItems: 100
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                      minLength: 1
+                      maxLength: 100
+                    color:
+                      type: string
+                      pattern: ^#[0-9a-f]{6}$
+                  required:
+                    - name
+                    - color
+            required:
+              - id
+              - name
+              - type
+            additionalProperties: false
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 1000
+        icon:
+          nullable: true
+          type: string
+          minLength: 1
+          maxLength: 32
+        coverUrl:
+          nullable: true
+          type: string
+          maxLength: 2048
+          format: uri
+      required:
+        - name
+      additionalProperties: false
+    CreateDatabaseRowRequest:
+      type: object
+      properties:
+        properties:
+          default: {}
+          type: object
+          additionalProperties: {}
+        duplicateId:
+          type: string
+          pattern: ^[a-f0-9]{24}$
+        pageId:
+          nullable: true
+          type: string
+          pattern: ^[a-f0-9]{24}$
+      additionalProperties: false
+    UpdateDatabaseRowRequest:
+      type: object
+      properties:
+        properties:
+          type: object
+          additionalProperties: {}
+        expectedVersion:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        beforeId:
+          nullable: true
+          type: string
+          pattern: ^[a-f0-9]{24}$
+        orderKey:
+          type: string
+          minLength: 1
+          maxLength: 256
+      required:
+        - expectedVersion
+      additionalProperties: false
+    RowDelete:
+      type: object
+      properties:
+        expectedVersion:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+      required:
+        - expectedVersion
+    CreateDatabaseViewRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        type:
+          type: string
+          enum:
+            - table
+            - kanban
+            - calendar
+            - gallery
+            - list
+            - chart
+        config:
+          default: {}
+          type: object
+          properties:
+            search:
+              type: string
+              maxLength: 200
+            mode:
+              type: string
+              enum:
+                - and
+                - or
+            groups:
+              maxItems: 8
+              type: array
+              items:
+                type: object
+                properties:
+                  mode:
+                    type: string
+                    enum:
+                      - and
+                      - or
+                  rules:
+                    maxItems: 12
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                          pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+                        op:
+                          type: string
+                          enum:
+                            - is
+                            - isNot
+                            - contains
+                            - before
+                            - after
+                            - empty
+                            - filled
+                        value:
+                          anyOf:
+                            - type: string
+                              maxLength: 500
+                            - type: boolean
+                            - type: number
+                      required:
+                        - field
+                        - op
+                      additionalProperties: false
+                required:
+                  - mode
+                  - rules
+            sort:
+              type: string
+              pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+            descending:
+              type: boolean
+            group:
+              type: string
+              pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+            date:
+              type: string
+              pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+            week:
+              type: boolean
+            chart:
+              type: string
+              enum:
+                - bar
+                - line
+                - pie
+            hidden:
+              maxItems: 64
+              type: array
+              items:
+                type: string
+                pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+            collapsed:
+              maxItems: 100
+              type: array
+              items:
+                type: string
+                maxLength: 200
+            widths:
+              type: object
+              additionalProperties:
+                type: integer
+                minimum: 90
+                maximum: 600
+            calculations:
+              type: object
+              additionalProperties:
+                type: string
+                enum:
+                  - count
+                  - sum
+                  - average
+            cover:
+              type: string
+              pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+          additionalProperties: false
+      required:
+        - name
+        - type
+      additionalProperties: false
     AuthResponse:
       type: object
       properties:
@@ -1281,7 +3017,7 @@ components:
           type: string
         type:
           type: string
-          enum: [paragraph, heading_1, heading_2, heading_3, bullet_list, numbered_list, checklist, code_block, quote, divider, callout]
+          enum: [paragraph, heading_1, heading_2, heading_3, bullet_list, numbered_list, checklist, code_block, quote, divider, callout, toggle, table, image, file, bookmark, embed, equation, columns, page_link, toc, database_view]
         content:
           type: string
         properties:
@@ -1305,35 +3041,153 @@ components:
 
     BlockProperties:
       type: object
-      additionalProperties: true
       properties:
-        inlineMarks:
+        checked:
+          type: boolean
+        indent:
+          type: integer
+          minimum: 0
+          maximum: 8
+        color:
+          type: string
+          pattern: ^#[0-9a-f]{6}$
+        children:
+          maxItems: 100
           type: array
+          items:
+            type: string
+            maxLength: 4000
+        grid:
+          minItems: 1
+          maxItems: 100
+          type: array
+          items:
+            minItems: 1
+            maxItems: 24
+            type: array
+            items:
+              type: string
+              maxLength: 2000
+        header:
+          type: boolean
+        columns:
+          minItems: 2
+          maxItems: 4
+          type: array
+          items:
+            maxItems: 100
+            type: array
+            items:
+              type: string
+              maxLength: 4000
+        assetId:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        fileName:
+          type: string
+          maxLength: 255
+        alt:
+          type: string
+          maxLength: 500
+        width:
+          type: integer
+          minimum: 10
+          maximum: 100
+        url:
+          type: string
+          maxLength: 2048
+          pattern: ^https?:\/\/
+        pageRef:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        databaseId:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        viewId:
+          type: string
+          pattern: ^[0-9a-f]{24}$
+        language:
+          type: string
+        calloutType:
+          type: string
+          enum:
+            - info
+            - warning
+            - tip
+            - caution
+        level:
+          type: integer
+          minimum: 1
+          maximum: 3
+        inlineMarks:
           maxItems: 128
-          description: Ordered, non-overlapping UTF-16 ranges within content, with at least one style per range.
+          type: array
           items:
             type: object
-            required: [from, to]
             properties:
               from:
                 type: integer
                 minimum: 0
+                maximum: 50000
               to:
                 type: integer
                 minimum: 1
-                description: Exclusive endpoint
+                maximum: 50000
               bold:
                 type: boolean
-                enum: [true]
+                enum:
+                  - true
               italic:
                 type: boolean
-                enum: [true]
+                enum:
+                  - true
               underline:
                 type: boolean
-                enum: [true]
+                enum:
+                  - true
+              code:
+                type: boolean
+                enum:
+                  - true
+              strike:
+                type: boolean
+                enum:
+                  - true
+              highlight:
+                type: string
+                pattern: ^#[0-9a-f]{6}$
+              textColor:
+                type: string
+                pattern: ^#[0-9a-f]{6}$
+              link:
+                type: string
+                maxLength: 2048
+                pattern: ^https?:\/\/
+              pageRef:
+                type: string
+                pattern: ^[0-9a-f]{24}$
+              mention:
+                type: string
+                pattern: ^[0-9a-f]{24}$
+              date:
+                type: string
+                format: date
+                pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$
+              math:
+                type: boolean
+                enum:
+                  - true
               font:
                 type: string
-                enum: [sans, serif, mono]
+                enum:
+                  - sans
+                  - serif
+                  - mono
+            required:
+              - from
+              - to
+            additionalProperties: false
+      additionalProperties: {}
 
     PageBlockEdit:
       type: object
@@ -1359,7 +3213,7 @@ components:
           nullable: true
         type:
           type: string
-          enum: [paragraph, heading_1, heading_2, heading_3, bullet_list, numbered_list, checklist, code_block, quote, divider, callout]
+          enum: [paragraph, heading_1, heading_2, heading_3, bullet_list, numbered_list, checklist, code_block, quote, divider, callout, toggle, table, image, file, bookmark, embed, equation, columns, page_link, toc, database_view]
         content:
           type: string
           maxLength: 50000

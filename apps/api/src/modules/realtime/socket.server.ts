@@ -21,6 +21,7 @@ import {
 import {
   resetRealtimeBroadcaster,
   setRealtimeBroadcaster,
+  type AccessRevocationTarget,
   type PermissionRevokedReason,
   type RealtimeBroadcaster
 } from './realtime.broadcaster.js';
@@ -38,6 +39,7 @@ export interface RealtimeGatewayOptions {
   cursorThrottleMs?: number;
   eventRateLimitMax?: number;
   eventRateLimitWindowMs?: number;
+  onAccessRevoked?: (target: AccessRevocationTarget, reason?: string) => void | Promise<void>;
 }
 
 export interface RealtimeGateway {
@@ -241,18 +243,21 @@ export function createRealtimeGateway(
       io.to(userRoom(userId)).emit(eventName, payload);
     },
     evictWorkspaceUser: async (workspaceId, userId, reason) => {
+      await options?.onAccessRevoked?.({ type: 'workspace-user', workspaceId, userId }, reason);
       const sockets = [...(userSockets.get(userId) ?? [])];
       await Promise.all(
         sockets.map((socket) => evictSocketFromWorkspace(socket, workspaceId, reason))
       );
     },
     evictWorkspace: async (workspaceId, reason) => {
+      await options?.onAccessRevoked?.({ type: 'workspace', workspaceId }, reason);
       const allSockets = [...io.sockets.sockets.values()];
       await Promise.all(
         allSockets.map((socket) => evictSocketFromWorkspace(socket, workspaceId, reason))
       );
     },
     evictPage: async (pageId, workspaceId, reason) => {
+      await options?.onAccessRevoked?.({ type: 'page', pageId }, reason);
       const allSockets = [...io.sockets.sockets.values()];
       await Promise.all(
         allSockets
@@ -261,6 +266,7 @@ export function createRealtimeGateway(
       );
     },
     disconnectUser: async (userId, reason) => {
+      await options?.onAccessRevoked?.({ type: 'user', userId }, reason);
       const sockets = [...(userSockets.get(userId) ?? [])];
       for (const socket of sockets) {
         socket.emit('server:error', {
@@ -271,6 +277,7 @@ export function createRealtimeGateway(
       }
     },
     disconnectSession: async (sessionId, reason) => {
+      await options?.onAccessRevoked?.({ type: 'session', sessionId }, reason);
       const sockets = [...(sessionSockets.get(sessionId) ?? [])];
       for (const socket of sockets) {
         socket.emit('server:error', {

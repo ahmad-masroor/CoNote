@@ -20,7 +20,7 @@ export type SearchResultItem = z.infer<typeof SearchResultItemSchema>;
 
 export const WorkspaceSearchRequestSchema = PaginationQuerySchema.extend({
   q: z
-    .string({ required_error: 'Search query "q" is required' })
+    .string({ error: 'Search query "q" is required' })
     .trim()
     .min(1, 'Search query must not be empty')
     .max(100, 'Search query must be at most 100 characters'),

@@ -1,11 +1,22 @@
 import { z } from 'zod';
-import {
-  CreatePageRequestSchema,
-  PaginationQuerySchema,
-  UpdatePageRequestSchema
+import { CreatePageRequestSchema, PaginationQuerySchema, ReorderPageRequestSchema } from '@conote/contracts';
+
+export {
+  DuplicatePageRequestSchema,
+  type DuplicatePageRequest
 } from '@conote/contracts';
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
+
+const SafeWebUrlSchema = z
+  .string()
+  .trim()
+  .url('URL must be valid')
+  .max(2048)
+  .refine((value) => {
+    const protocol = new URL(value).protocol;
+    return protocol === 'http:' || protocol === 'https:';
+  }, 'URL must use HTTP or HTTPS');
 
 const NullableObjectIdSchema = z
   .string()
@@ -26,18 +37,30 @@ export const CreatePageBodySchema = CreatePageRequestSchema.extend({
   parentPageId: NullableObjectIdSchema
 }).strict();
 
-export const UpdatePageBodySchema = UpdatePageRequestSchema.innerType()
-  .extend({
-    parentPageId: NullableObjectIdSchema
+export const ReorderPageBodySchema = ReorderPageRequestSchema;
+
+export const UpdatePageBodySchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(1, 'Page title must not be empty')
+      .max(200, 'Page title must be at most 200 characters')
+      .optional(),
+    icon: z
+      .string()
+      .trim()
+      .min(1, 'Icon must not be empty')
+      .max(32, 'Icon must be at most 32 characters')
+      .nullable()
+      .optional(),
+    coverUrl: SafeWebUrlSchema.nullable().optional(),
+    orderIndex: z.number().int().nonnegative().optional()
   })
   .strict()
   .refine(
     (data) =>
-      data.title !== undefined ||
-      data.parentPageId !== undefined ||
-      data.icon !== undefined ||
-      data.coverUrl !== undefined ||
-      data.orderIndex !== undefined,
+      data.title !== undefined || data.icon !== undefined || data.coverUrl !== undefined,
     { message: 'At least one page field must be provided' }
   );
 

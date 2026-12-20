@@ -1,34 +1,31 @@
 import { Router } from 'express';
-import { createUserSearchRateLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth } from '../../middleware/requireAuth.js';
 import { validateRequest } from '../../middleware/validate.js';
-import { getMeHandler, searchUsersHandler, updateMeHandler } from './users.controller.js';
-import { UpdateProfileRequestSchema, UserSearchQuerySchema } from './users.schema.js';
+import { UpdateNotificationPreferencesRequestSchema, UpdateSidebarPreferencesRequestSchema } from '@conote/contracts';
+import { getNotificationPreferences, updateNotificationPreferences } from './users.service.js';
+import { requireWorkspaceMember } from '../permissions/permissions.middleware.js';
+import { getMeHandler, getSidebarPreferencesHandler, updateMeHandler, updateSidebarPreferencesHandler } from './users.controller.js';
+import { UpdateProfileRequestSchema, WorkspacePreferencesParamsSchema } from './users.schema.js';
 
-export interface UsersRouterRateLimitOptions {
-  searchWindowMs?: number;
-  searchMax?: number;
-}
+export const usersRouter = Router();
 
-export function createUsersRouter(options?: UsersRouterRateLimitOptions): Router {
-  const router = Router();
-  const searchLimiter = createUserSearchRateLimiter({
-    windowMs: options?.searchWindowMs,
-    max: options?.searchMax
-  });
+usersRouter.use(requireAuth);
 
-  router.use(requireAuth);
-
-  router.get('/me', getMeHandler);
-  router.patch('/me', validateRequest({ body: UpdateProfileRequestSchema }), updateMeHandler);
-  router.get(
-    '/search',
-    searchLimiter,
-    validateRequest({ query: UserSearchQuerySchema }),
-    searchUsersHandler
-  );
-
-  return router;
-}
-
-export const usersRouter = createUsersRouter();
+usersRouter.get('/me', getMeHandler);
+usersRouter.get('/me/notification-preferences', async (req, res, next) => {
+  try {
+    res.status(200).json({ success: true, data: await getNotificationPreferences(req.user!.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+usersRouter.patch('/me/notification-preferences', validateRequest({ body: UpdateNotificationPreferencesRequestSchema }), async (req, res, next) => {
+  try {
+    res.status(200).json({ success: true, data: await updateNotificationPreferences(req.user!.id, req.body) });
+  } catch (error) {
+    next(error);
+  }
+});
+usersRouter.patch('/me', validateRequest({ body: UpdateProfileRequestSchema }), updateMeHandler);
+usersRouter.get('/:workspaceId/sidebar-preferences', validateRequest({ params: WorkspacePreferencesParamsSchema }), requireWorkspaceMember('workspaceId'), getSidebarPreferencesHandler);
+usersRouter.patch('/:workspaceId/sidebar-preferences', validateRequest({ params: WorkspacePreferencesParamsSchema, body: UpdateSidebarPreferencesRequestSchema }), requireWorkspaceMember('workspaceId'), updateSidebarPreferencesHandler);

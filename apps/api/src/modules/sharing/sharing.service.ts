@@ -1,5 +1,7 @@
 import type {
   CreateShareLinkRequest,
+  PageAccessMember,
+  PageAccessResponse,
   ShareLink,
   SharedPageResponse
 } from '@conote/contracts';
@@ -9,6 +11,12 @@ import { BlockModel, toBlockDto, type BlockLean } from '../blocks/blocks.model.j
 import { PageModel, toPageDto, type PageLean } from '../pages/pages.model.js';
 import { WORKSPACE_PERMISSIONS } from '../permissions/permissions.constants.js';
 import { assertPageAccess, assertWorkspaceAccess } from '../permissions/permissions.service.js';
+import { getRealtimeBroadcaster } from '../realtime/realtime.broadcaster.js';
+import { UserModel, type UserLean } from '../users/users.model.js';
+import {
+  WorkspaceMembershipModel,
+  type WorkspaceMembershipLean
+} from '../workspaces/workspaces.model.js';
 import {
   ShareLinkModel,
   toShareLinkDto,
@@ -36,7 +44,29 @@ export async function createShareLink(
     createdBy: userId
   });
 
+  getRealtimeBroadcaster().emitWorkspaceEvent(String(workspace._id), 'server:share_links_updated', {
+    workspaceId: String(workspace._id),
+    pageId
+  });
+
   return toShareLinkDto(created.toObject() as ShareLinkLean);
+}
+
+async function listActivePageShareLinks(
+  pageId: string,
+  workspaceId: string
+): Promise<ShareLink[]> {
+  const now = new Date();
+  const links = await ShareLinkModel.find({
+    pageId,
+    workspaceId,
+    $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }]
+  })
+    .sort({ createdAt: -1 })
+    .lean<ShareLinkLean[]>()
+    .exec();
+
+  return links.map(toShareLinkDto);
 }
 
 export async function listPageShareLinks(pageId: string, userId: string): Promise<ShareLink[]> {
@@ -46,17 +76,55 @@ export async function listPageShareLinks(pageId: string, userId: string): Promis
     WORKSPACE_PERMISSIONS.MANAGE_SETTINGS
   );
 
-  const now = new Date();
-  const links = await ShareLinkModel.find({
+  return listActivePageShareLinks(pageId, String(workspace._id));
+}
+
+export async function getPageAccess(
+  pageId: string,
+  userId: string
+): Promise<PageAccessResponse> {
+  const { page, workspace } = await assertPageAccess(
     pageId,
-    workspaceId: workspace._id,
-    $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }]
+    userId,
+    WORKSPACE_PERMISSIONS.MANAGE_SETTINGS
+  );
+
+  const memberships = await WorkspaceMembershipModel.find({
+    workspaceId: workspace._id
   })
-    .sort({ createdAt: -1 })
-    .lean<ShareLinkLean[]>()
+    .sort({ createdAt: 1 })
+    .lean<WorkspaceMembershipLean[]>()
     .exec();
 
-  return links.map(toShareLinkDto);
+  const userIds = memberships.map((membership) => String(membership.userId));
+  const users =
+    userIds.length > 0
+      ? await UserModel.find({ _id: { $in: userIds } }).lean<UserLean[]>().exec()
+      : [];
+  const userById = new Map(users.map((user) => [String(user._id), user]));
+
+  const members: PageAccessMember[] = memberships.flatMap((membership) => {
+    const user = userById.get(String(membership.userId));
+    if (!user) return [];
+    return [
+      {
+        userId: String(user._id),
+        fullName: user.fullName,
+        email: user.email,
+        avatarUrl: user.avatarUrl ?? null,
+        color: user.color,
+        role: membership.role
+      }
+    ];
+  });
+
+  const shareLinks = await listActivePageShareLinks(String(page._id), String(workspace._id));
+  return {
+    pageId: String(page._id),
+    workspaceId: String(workspace._id),
+    members,
+    shareLinks
+  };
 }
 
 export async function getSharedPageByToken(
@@ -140,6 +208,15 @@ export async function revokeShareLink(
     _id: shareLinkId,
     workspaceId: existing.workspaceId
   }).exec();
+
+  getRealtimeBroadcaster().emitWorkspaceEvent(
+    String(existing.workspaceId),
+    'server:share_links_updated',
+    {
+      workspaceId: String(existing.workspaceId),
+      pageId: String(existing.pageId)
+    }
+  );
 
   return { deleted: true, id: shareLinkId };
 }

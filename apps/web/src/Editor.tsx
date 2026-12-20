@@ -1,11 +1,20 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
-import type { Block as BlockT, BlockOperationType, Page, PageBlockEditingCapabilities, ServerPermissionRevoked, UserPresence, UserSummary, Workspace } from '@conote/contracts';
+import type { Block as BlockT, BlockOperationType, Page, PageBlockEditingCapabilities, ServerPermissionRevoked, UserPresence, UserSummary, Workspace, YjsTicketResponse } from '@conote/contracts';
 import type { Socket } from 'socket.io-client';
 import { api, YJS_WS_URL } from './api';
-import { blockSaveStatus, blockWithDraft, createBlockDrafts, type BlockDraft } from './blockDrafts';
+import { useToast } from './appShell';
+import CommentsPanel, { readCommentDeepLink } from './CommentsPanel';
+import PageMenu from './PageMenu';
+import { safeWebImageUrl } from './pageDisplay';
+import VersionHistoryDialog from './VersionHistory';
+import { legacyEditable, blockSaveStatus, blockWithDraft, createBlockDrafts, type BlockDraft } from './blockDrafts';
 import { expectedEditorLength, readEditorText } from './editorText';
 import { createPageBlocks } from './pageBlocks';
 import { YjsEditor, type YjsPresenceUser } from './yjs-editor';
+import { extractTakeaways, formatTakeaways } from './takeaways';
+import { readPageDisplayPreferences, writePageDisplayPreferences, type PageDisplayPreferences } from './pageDisplayPreferences';
+import PageBreadcrumbs from './PageBreadcrumbs';
+import PageProvenance from './PageProvenance';
 const RichNoteEditor = lazy(() => import('./RichNoteEditor'));
 
 const TYPES: [BlockT['type'], string][] = [['paragraph', 'Text'], ['heading_1', 'Heading 1'], ['heading_2', 'Heading 2'], ['heading_3', 'Heading 3'], ['bullet_list', 'Bulleted list'], ['numbered_list', 'Numbered list'], ['checklist', 'To-do'], ['code_block', 'Code'], ['quote', 'Quote'], ['callout', 'Callout'], ['divider', 'Divider']];
@@ -67,6 +76,9 @@ function Block({ b, n, ro, composing, here, menuOpen, activeOption, onInput, onK
 
 export type EditorProps = {
   pageId: string; ws: Workspace; user: UserSummary; go: (p: string) => void; dirty: MutableRefObject<boolean>; socket: Socket;
+  pageTrail?: { id: string; title: string }[]; pageSiblings?: { id: string; title: string }[];
+  rowTitle?: string;
+  commentCount?: number; onCommentCountChange?: (pageId: string, count: number) => void;
 };
 
 function YjsCursorOverlay({ pageId, user }: { pageId: string; user: UserSummary }) {
@@ -80,6 +92,10 @@ function YjsCursorOverlay({ pageId, user }: { pageId: string; user: UserSummary 
     const client = new YjsEditor({
       docId: pageId,
       wsUrl: YJS_WS_URL,
+      getTicket: async () => {
+        const session = await api.post<YjsTicketResponse>(`/pages/${pageId}/yjs-ticket`);
+        return session.ticket;
+      },
       userId: user.id,
       userName: user.fullName,
       userColor: user.color || colors[colorIndex],
@@ -134,24 +150,58 @@ export default function Editor(props: EditorProps) {
     : <p role="status" className="empty">Loading page...</p>}</div>;
 }
 
-function LegacyEditor({ pageId, ws, user, go, dirty, socket }: EditorProps) {
+function LegacyEditor({ pageId, rowTitle, ws, user, go, dirty, socket, pageTrail, pageSiblings, commentCount, onCommentCountChange }: EditorProps) {
   const [page, setPage] = useState<Page | null>(null), [blocks, setBlocks] = useState<BlockT[]>([]), [people, setPeople] = useState<UserPresence[]>([]);
+  const [displayPreferences, setDisplayPreferences] = useState<PageDisplayPreferences>(() => readPageDisplayPreferences(user.id, pageId));
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentBlockId, setCommentBlockId] = useState<string | null>(null);
+  const [deepLinkComment, setDeepLinkComment] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const notify = useToast();
+  const reloadPage = useRef<(() => void) | null>(null);
   const [menu, setMenu] = useState<{ id: string; q: string; i: number } | null>(null), [note, setNote] = useState('');
   const [live, setLive] = useState<'Offline' | 'Joining...' | 'Live'>('Offline');
   const [loadError, setLoadError] = useState(''), [loadAttempt, retryLoad] = useState(0);
   const [drafts, setDrafts] = useState<ReadonlyMap<string, BlockDraft>>(new Map());
   const [composingBlock, setComposingBlock] = useState<BlockT | null>(null);
   const [adding, setAdding] = useState(false);
+  const [takeawaysBusy, setTakeawaysBusy] = useState(false);
   const [known] = useState(() => createPageBlocks(pageId, ws.id));
   const composing = useRef<BlockT | null>(null);
   const doc = useRef<HTMLElement>(null);
   const focus = useRef<{ id: string; from: Element | null } | null>(null);
   const ro = !ws.role || ws.role === 'guest' || ws.isArchived;
+  const coverImage = safeWebImageUrl(page?.coverUrl);
+  const updateDisplayPreferences = (next: PageDisplayPreferences) => {
+    setDisplayPreferences(next);
+    writePageDisplayPreferences(user.id, pageId, next);
+  };
+
+  useEffect(() => {
+    const onPageUpdated = (event: { page?: Page }) => {
+      if (event.page?.id === pageId) setPage(current => current ? { ...current, ...event.page } : current);
+    };
+    socket.on('server:page_updated', onPageUpdated);
+    return () => { socket.off('server:page_updated', onPageUpdated); };
+  }, [pageId, socket]);
 
   const apply = (block: BlockT, removed = false) => {
     if (!known.apply(block, removed)) return;
     if (removed) saves.deleted(block.id);
     setBlocks(sort(known.list()));
+  };
+
+  const createTakeaways = async () => {
+    if (ro || takeawaysBusy || drafts.size || composingBlock) return;
+    setTakeawaysBusy(true);
+    try {
+      const content = formatTakeaways(extractTakeaways(blocks.map(block => block.content).join('\n')));
+      if (!content.includes('\n• ')) { setNote('Add a few complete sentences before creating key takeaways.'); return; }
+      const created = await api.post<BlockT>(`/pages/${pageId}/blocks`, { type: 'callout', content, properties: { calloutType: 'info' } });
+      apply(created);
+      notify('Key takeaways added as a callout.');
+    } catch (error) { setNote(error.message); }
+    finally { setTakeawaysBusy(false); }
   };
   const [saves] = useState(() => createBlockDrafts(
     (id, body) => api.patch<BlockT>(`/blocks/${id}`, body),
@@ -213,12 +263,24 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket }: EditorProps) {
         else setPeople([]);
       });
     };
+    reloadPage.current = () => { void fetchAll(); };
     const h = {
       'server:presence_sync': (e: { pageId: string; users: UserPresence[] }) => e.pageId === pageId && setPeople(e.users),
       'server:user_joined': (e: { pageId: string; user: UserPresence }) => e.pageId === pageId && setPeople(p => [...p.filter(x => x.userId !== e.user.userId), e.user]),
       'server:user_left': (e: { pageId: string; userId: string }) => e.pageId === pageId && setPeople(p => p.filter(x => x.userId !== e.userId)),
       'server:cursor_moved': (e: { pageId: string; userId: string; blockId: string | null }) => e.pageId === pageId && setPeople(p => p.map(x => x.userId === e.userId ? { ...x, activeBlockId: e.blockId } : x)),
       'server:block_applied': (e: { block: BlockT; opType: BlockOperationType }) => apply(e.block, e.opType === 'delete'),
+      'server:version_restored': (e: { pageId: string; versionNumber: number; actorId?: string }) => {
+        if (e.pageId !== pageId) return;
+        if (e.actorId !== user.id) {
+          notify(
+            dirty.current
+              ? `A collaborator restored this page to version #${e.versionNumber}. Your unsaved drafts are still here and may conflict when saved.`
+              : `A collaborator restored this page to version #${e.versionNumber}.`
+          );
+        }
+        void fetchAll();
+      },
       'server:permission_revoked': (e: ServerPermissionRevoked) => {
         if (e.workspaceId !== ws.id || (e.pageId && e.pageId !== pageId)) return;
         ++joinId;
@@ -237,6 +299,7 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket }: EditorProps) {
     void fetchAll();
     return () => {
       alive = false;
+      reloadPage.current = null;
       Object.entries(h).forEach(([k, f]) => socket.off(k, f));
       socket.off('connect', join);
       if (socket.connected) socket.emit('client:leave_page', { pageId });
@@ -261,6 +324,29 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket }: EditorProps) {
     selection?.addRange(range);
   }, [blocks, drafts, adding]);
 
+  useEffect(() => {
+    const syncDeepLink = () => {
+      const link = readCommentDeepLink();
+      if (!link.blockId && !link.commentId) return;
+      setCommentsOpen(true);
+      if (link.blockId) setCommentBlockId(link.blockId);
+      if (link.commentId) setDeepLinkComment(link.commentId);
+    };
+    syncDeepLink();
+    addEventListener('hashchange', syncDeepLink);
+    return () => removeEventListener('hashchange', syncDeepLink);
+  }, [pageId]);
+
+  function focusBlock(blockId: string) {
+    setCommentBlockId(blockId);
+    const element = doc.current?.querySelector<HTMLElement>(`[data-b="${CSS.escape(blockId)}"]`);
+    if (!element) return;
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    element.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
+    element.classList.add('block-flash');
+    setTimeout(() => element.classList.remove('block-flash'), 1500);
+  }
+
   const add = async (after: string | null, type: BlockT['type'] = 'paragraph') => {
     if (ro || adding || composing.current) return;
     const from = document.activeElement;
@@ -279,6 +365,7 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket }: EditorProps) {
     finally { setAdding(false); }
   };
   const remove = async (block: BlockT, el: HTMLElement, next?: BlockT) => {
+    if (!legacyEditable(block)) return;
     if (drafts.has(block.id)) {
       void saves.flush(block.id);
       setNote('Finish saving or discard the draft before removing this block.');
@@ -375,14 +462,37 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket }: EditorProps) {
   let n = 0;
   return (<>
     <header className="topbar">
-      <span className="crumb">{ws.name} / <b>{page.title}</b></span>
+      <PageBreadcrumbs workspaceName={ws.name} trail={pageTrail ?? [{ id: pageId, title: page.title }]} siblings={pageSiblings ?? [{ id: pageId, title: page.title }]} currentId={pageId} go={go} />
       <span className="saved" aria-live="polite">{composingBlock && !hasDrafts ? 'Unsaved block changes' : blockSaveStatus(drafts)}</span>
       <span className="presence"><span className={live === 'Live' ? 'live' : 'off'}>{live}</span>
         {people.map(p => <span key={p.userId} className="av" style={{ borderColor: p.color }} role="img" aria-label={p.name + (p.userId === user.id ? ' (you)' : '')} title={p.name}>{p.name[0]}</span>)}</span>
+      <PageMenu pageId={pageId} pageTitle={page.title} pageIcon={page.icon} pageCoverUrl={page.coverUrl}
+        onPageMetadataChange={metadata => setPage(current => current ? { ...current, ...metadata } : current)}
+        displayPreferences={displayPreferences} onDisplayPreferencesChange={updateDisplayPreferences}
+        workspace={ws} user={user} socket={socket} go={go} canWrite={!ro} />
+      <button type="button" className="btn ghost" onClick={() => setHistoryOpen(true)}>History</button>
+      {!ro && <button type="button" className="btn ghost" disabled={takeawaysBusy || drafts.size > 0 || !!composingBlock} onClick={() => void createTakeaways()}>{takeawaysBusy ? 'Creating takeaways…' : 'Key takeaways'}</button>}
+      <button type="button" className="btn ghost comment-toggle" aria-expanded={commentsOpen} aria-controls="comments-panel"
+        onClick={() => setCommentsOpen(open => !open)}>
+        {commentsOpen ? 'Hide comments' : 'Comments'}
+        {!!commentCount && <span className="count-badge">{commentCount}</span>}
+      </button>
       {!ro && <button className="btn ghost" disabled={unsaved} onClick={trash}>Move to trash</button>}
     </header>
-    <article className="doc" ref={doc}>
-      <input className="title" value={page.title} readOnly={ro} aria-label="Page title" onChange={e => setPage({ ...page, title: e.target.value })} onBlur={saveTitle} />
+    <VersionHistoryDialog
+      pageId={pageId}
+      open={historyOpen}
+      canWrite={!ro}
+      socket={socket}
+      onClose={() => setHistoryOpen(false)}
+      onRestored={() => reloadPage.current?.()}
+    />
+    <div className={`editor-with-panel${commentsOpen ? ' comments-open' : ''}`}>
+      <div className="editor-main">
+    <article className={`doc${displayPreferences.fullWidth ? ' page-full-width' : ''}${displayPreferences.font === 'serif' ? ' page-font-serif' : ''}`} ref={doc}>
+      {coverImage && <img className="page-cover" src={coverImage} alt="" loading="lazy" />}
+      {rowTitle === undefined && <div className="page-title-row">{page.icon && <span className="page-icon" aria-hidden="true">{page.icon}</span>}<input className="title" value={page.title} readOnly={ro} aria-label="Page title" onChange={e => setPage({ ...page, title: e.target.value })} onBlur={saveTitle} /></div>}
+      <PageProvenance pageId={pageId} socket={socket} />
       {loadError && <><p className="err" role="alert">Could not refresh this page. {loadError}</p><button className="btn ghost" onClick={retry}>Retry page</button></>}
       {note && <p className="err" role="alert">{note}</p>}
       {displayed.map((b, i) => {
@@ -390,12 +500,19 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket }: EditorProps) {
         const issue = draft?.issue;
         const latest = issue === 'conflict' ? blocks.find(block => block.id === b.id) : undefined;
         const composingHere = composingBlock?.id === b.id;
-        const editable = !ro && (issue !== 'deleted' || composingHere);
+        const editable = !ro && legacyEditable(b) && (issue !== 'deleted' || composingHere);
         const open = menu?.id === b.id && editable && !composingHere && b.type === 'paragraph';
         const choices = open ? items(menu.q) : [];
         const activeOption = choices[menu?.i]?.[0];
         n = b.type === 'numbered_list' ? n + 1 : 0;
         return (<div key={b.id} className="row">
+          <button type="button" className="comment-pin" aria-label="Open comments for this block" title="Comment on this block"
+            onClick={() => { setCommentBlockId(b.id); setCommentsOpen(true); focusBlock(b.id); }}>
+            <svg className="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+              <path d="M5 5h14v10h-8l-4 4v-4H5z" />
+            </svg>
+          </button>
+          {!legacyEditable(b) && <span className="dim">{b.type} · Read-only in the basic editor</span>}
           <Block b={composingHere ? composingBlock : b} n={n} ro={!editable} composing={composingHere} here={people.filter(p => p.activeBlockId === b.id && p.userId !== user.id)}
             menuOpen={open} activeOption={activeOption && optionId(b.id, activeOption)}
             onInput={(el, event, length) => onInput(b, el, event, length)} onKey={e => onKey(e, b, i)}
@@ -423,5 +540,22 @@ function LegacyEditor({ pageId, ws, user, go, dirty, socket }: EditorProps) {
         {displayed.length ? 'Add block' : 'Click here to start writing'}
       </button>}
     </article>
+      </div>
+      {commentsOpen && (
+        <CommentsPanel
+          pageId={pageId}
+          workspace={ws}
+          user={user}
+          socket={socket}
+          canWrite={!ro}
+          activeBlockId={commentBlockId}
+          onActiveBlockChange={setCommentBlockId}
+          onClose={() => setCommentsOpen(false)}
+          onFocusBlock={focusBlock}
+          initialCommentId={deepLinkComment}
+          onMetaChange={(meta) => onCommentCountChange?.(pageId, meta.unresolvedThreads)}
+        />
+      )}
+    </div>
   </>);
 }

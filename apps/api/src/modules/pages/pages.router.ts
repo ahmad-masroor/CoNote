@@ -1,4 +1,7 @@
-import { Router } from 'express';
+import { getPageLastEdit } from '../activity/activity.service.js';
+import { FileParamsSchema } from '@conote/contracts';
+import { upload, download } from './attachments.controller.js';
+import { Router, raw } from 'express';
 import { createApiRateLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth } from '../../middleware/requireAuth.js';
 import { validateRequest } from '../../middleware/validate.js';
@@ -7,17 +10,22 @@ import { requireWorkspaceMember, requireWorkspaceRole } from '../permissions/per
 import {
   createPageHandler,
   deletePageHandler,
+  duplicatePageHandler,
+  getBacklinksHandler,
   getPageHandler,
   getWorkspacePageTreeHandler,
   listWorkspacePagesHandler,
   restorePageHandler,
+  reorderPageHandler,
   updatePageHandler
 } from './pages.controller.js';
 import {
   CreatePageBodySchema,
+  DuplicatePageRequestSchema,
   GetPageQuerySchema,
   ListPagesQuerySchema,
   PageIdParamSchema,
+  ReorderPageBodySchema,
   UpdatePageBodySchema,
   WorkspacePagesParamSchema
 } from './pages.schema.js';
@@ -71,6 +79,12 @@ pagesRouter.patch(
   updatePageHandler
 );
 
+pagesRouter.post(
+  '/:id/reorder',
+  validateRequest({ params: PageIdParamSchema, body: ReorderPageBodySchema }),
+  reorderPageHandler
+);
+
 pagesRouter.delete(
   '/:id',
   validateRequest({ params: PageIdParamSchema }),
@@ -82,3 +96,22 @@ pagesRouter.post(
   validateRequest({ params: PageIdParamSchema }),
   restorePageHandler
 );
+
+pagesRouter.post(
+  '/:id/duplicate',
+  validateRequest({ params: PageIdParamSchema, body: DuplicatePageRequestSchema }),
+  duplicatePageHandler
+);
+
+pagesRouter.post('/:id/files', validateRequest({params:PageIdParamSchema}),
+  raw({type:'application/octet-stream',limit:'5mb',inflate:false}),upload);
+pagesRouter.get('/:id/files/:fileId',validateRequest({params:FileParamsSchema}),download);
+
+pagesRouter.get('/:id/last-edit', validateRequest({ params: PageIdParamSchema }), async (req, res, next) => {
+  try {
+    res.status(200).json({ success: true, data: await getPageLastEdit(req.params.id, req.user!.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+pagesRouter.get('/:id/backlinks',validateRequest({params:PageIdParamSchema}),getBacklinksHandler);

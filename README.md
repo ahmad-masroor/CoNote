@@ -13,14 +13,17 @@
 **CoNote** is an open-source, web-based workspace designed for teams to organize knowledge, write notes, and collaborate synchronously and asynchronously. Built with a clean, dependency-light architecture, it combines a flexible block-based document model with a robust real-time communication protocol.
 
 ### Core Features
-- **Workspaces & Hierarchical Pages**: Switch between joined workspaces, add teammates with existing accounts, and organize pages into a tree.
-- **Canonical Block Editor**: Paragraphs, headings, bullet/numbered lists, checklists, code blocks with syntax hints, quotes, dividers, and callouts.
-- **Synchronous Collaboration**: Live block updates and block-level presence in Socket.IO page rooms.
+- **Workspaces & Hierarchical Pages**: Switch between joined workspaces, manage member roles, and organize pages into a tree with page icons and cover images.
+- **Canonical Block Editor**: Rich ProseMirror editing, structured blocks, attachments, embeds, equations, tables, columns, page links, and database views.
+- **Synchronous Collaboration**: Live block updates, comment threads, mentions, notifications, presence, and version history.
 - **Block Conflict Handling**: Stale edits are rejected. The editor keeps the draft so the author can accept the saved version or explicitly reapply their changes.
-- **Workspace Permissions**: Owner, Admin, Member, and Guest roles with server-side access checks.
-- **Additional API Features**: Comments, notifications, share links, version snapshots, and exports are available through the API but do not yet have dedicated web views.
-- **AI Chat & Markdown Importer**: Ingest ChatGPT, Claude, and Gemini export transcripts into structured blocks.
-- **Responsive Web Client**: React views with keyboard-accessible workspace and member controls.
+- **Workspace Permissions**: Owner, Admin, Member, and Guest roles with server-side access checks and public share links.
+- **Databases**: Typed properties, table/board/calendar/gallery/list/chart views, filters, sorting, row pages, and CSV import/export.
+- **Imports & Exports**: ChatGPT, Claude, and Gemini conversation import, Markdown import, and Markdown/JSON export.
+- **Discovery & Settings**: Workspace search, command actions, profile/workspace settings, themes, favorites, recents, and trash recovery.
+- **Responsive Web Client**: React views with keyboard-accessible dialogs, menus, comments, and member controls.
+
+The current implemented surface and the remaining Phase 5–7 work are tracked in [`docs/features/PHASE_5_7_STATUS.md`](./docs/features/PHASE_5_7_STATUS.md). Some planned release work—including page templates, offline support, activity history, and the release accessibility/security audit—remains incomplete.
 
 ---
 
@@ -143,6 +146,18 @@ npm run build
   - [Sprint 0 Foundation (`docs/planning/SPRINT_0.md`)](./docs/planning/SPRINT_0.md)
   - [Architecture Decision Records (`docs/planning/DECISIONS.md`)](./docs/planning/DECISIONS.md)
   - [Frontend Upgrade Backlog (`docs/planning/FRONTEND_UPGRADE_BACKLOG.md`)](./docs/planning/FRONTEND_UPGRADE_BACKLOG.md)
+
+## Release screenshot checklist
+
+Before publishing a release, capture current screenshots for:
+
+- [ ] Workspace overview and nested page navigation
+- [ ] Rich editor with comments and version history
+- [ ] Database table and at least one alternate view
+- [ ] Share dialog and public read-only page
+- [ ] Notifications and trash recovery
+- [ ] Settings, members, and dark theme
+- [ ] Phone-width navigation and editor layout
 
 ---
 

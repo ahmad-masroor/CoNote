@@ -75,7 +75,11 @@ export async function searchWorkspace(
       workspaceId,
       isDeleted: false,
       pageId: { $in: activePageIds },
-      content: regex
+      $or: [
+        ...['content', 'properties.children','properties.alt','properties.fileName','properties.url'].map(key => ({ [key]: regex })),
+        { 'properties.grid': { $elemMatch: { $elemMatch: { $regex: regex } } } },
+        { 'properties.columns': { $elemMatch: { $elemMatch: { $regex: regex } } } }
+      ]
     })
       .sort({ updatedAt: -1 })
       .limit(200)
@@ -91,7 +95,9 @@ export async function searchWorkspace(
         pageTitle: parentPage?.title ?? 'Untitled',
         blockId: String(block._id),
         blockType: block.type,
-        snippet: buildSnippet(block.content, query.q),
+        snippet: buildSnippet([block.content, block.properties?.alt, block.properties?.fileName,
+          block.properties?.url, block.properties?.children, block.properties?.grid, block.properties?.columns]
+          .flat(2).filter(Boolean).join(' '), query.q),
         updatedAt:
           block.updatedAt instanceof Date ? block.updatedAt.toISOString() : block.updatedAt
       });

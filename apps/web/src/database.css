@@ -1,0 +1,205 @@
+.db {
+  padding: clamp(16px, 4vw, 54px);
+  max-width: 100%;
+  min-width: 0;
+  overflow: auto;
+}
+.db .display {
+  margin: 0 0 1rem;
+}
+.db-tools,
+.db-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.7rem 0;
+}
+.db :is(button:not(.btn), select, input),
+.db-dialog input,
+.db-dialog select {
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.36rem 0.5rem;
+  max-width: 100%;
+}
+.db :is(button, a):hover,
+.db summary:hover {
+  color: var(--accent);
+}
+.db summary {
+  cursor: pointer;
+  color: var(--teal);
+  font-weight: 600;
+}
+.db-tabs {
+  border-bottom: 1px solid var(--line);
+}
+.db-tabs a {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 3px solid transparent;
+}
+.db-tabs [aria-current] {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.db-settings > details[open] {
+  width: 100%;
+  padding: 1rem;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.db-dialog {
+  width: min(94vw, 420px);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 1.5rem;
+  border-radius: 12px;
+}
+.db-dialog form,
+.db-properties label,
+.db-range {
+  display: grid;
+  gap: 0.6rem;
+}
+.db-properties label {
+  grid-template-columns: minmax(110px, 25%) 1fr;
+  align-items: center;
+  margin: 0.6rem 0;
+}
+.db-properties {
+  max-width: 860px;
+  margin: auto;
+}
+.db-scroll {
+  overflow: auto;
+  max-height: 65vh;
+}
+.db table {
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+  font-size: 0.9rem;
+}
+.db :is(td, th) {
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  padding: 6px;
+  background: var(--sheet);
+  vertical-align: top;
+}
+.db td :is(input:not([type='checkbox']), select) {
+  width: 100%;
+  border-color: transparent;
+}
+.db td :is(input, select):focus {
+  border-color: var(--teal);
+}
+.db th {
+  position: sticky;
+  top: 0;
+  background: var(--paper2);
+  z-index: 1;
+}
+.db th input {
+  display: block;
+  height: 14px;
+  width: 100%;
+  accent-color: var(--teal);
+}
+.db-open,
+.db-nav {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.db-open {
+  color: var(--teal);
+}
+/* Keep "Open" and "Actions" on one line so closed rows stay compact. */
+.db tbody td:first-child {
+  white-space: nowrap;
+  min-width: 9.5rem;
+}
+.db tbody td:first-child .db-open {
+  display: inline-block;
+  margin-inline-end: 0.75rem;
+}
+.db tbody td:first-child details {
+  display: inline-block;
+  vertical-align: top;
+}
+.db-nav {
+  padding: 0.3rem 1rem;
+  color: var(--rail-text);
+}
+.db-nav:hover,
+.db-nav[aria-current] {
+  background: var(--rail-hover);
+  color: var(--rail-accent);
+}
+.db-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(110px, 1fr));
+  overflow: auto;
+}
+.db-calendar section {
+  min-height: 108px;
+  border: 1px solid var(--line);
+  padding: 5px;
+}
+.db-calendar .db-open {
+  background: var(--paper2);
+  padding: 4px;
+  margin-top: 4px;
+  border-radius: 4px;
+}
+.db-kanban {
+  display: flex;
+  gap: 1rem;
+  overflow: auto;
+}
+.db-kanban section {
+  flex: 0 0 245px;
+  background: var(--paper2);
+  padding: 10px;
+  border-radius: 10px;
+}
+.db-cards article {
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  padding: 1rem;
+  border-radius: 8px;
+  margin: 0.5rem 0;
+  overflow-wrap: anywhere;
+}
+.db-cards small {
+  display: block;
+  color: var(--mute);
+}
+.db-gallery .db-cards {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 215px), 1fr));
+}
+.db-gallery img {
+  width: 100%;
+  height: 130px;
+  object-fit: cover;
+}
+.db-list article {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 0.45rem;
+}
+.db-chart {
+  max-width: 660px;
+  width: 100%;
+  display: block;
+}

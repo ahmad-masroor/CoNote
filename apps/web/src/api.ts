@@ -21,6 +21,40 @@ async function call(path: string, opts: RequestInit = {}, retry = true): Promise
   if (!res.ok) throw Object.assign(new Error(json?.error?.message || 'Something went wrong'), { code: json?.error?.code, details: json?.error?.details, status: res.status });
   return json;
 }
+async function rawFetch(path: string, opts: RequestInit = {}, retry = true): Promise<Response> {
+  const res = await fetch(`${ORIGIN}/api/v1${path}`, {
+    ...opts,
+    credentials: 'include',
+    headers: {
+      ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(opts.headers as Record<string, string> | undefined),
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    }
+  });
+  if (res.status === 401 && retry && !path.startsWith('/auth/')) {
+    if (await refresh()) return rawFetch(path, opts, false);
+    lost();
+  }
+  if (!res.ok) {
+    const json = await res.json().catch(() => null);
+    throw Object.assign(new Error(json?.error?.message || 'Something went wrong'), {
+      code: json?.error?.code,
+      details: json?.error?.details,
+      status: res.status
+    });
+  }
+  return res;
+}
+
+export async function downloadFile(path: string): Promise<{ blob: Blob; fileName: string | null }> {
+  const res = await rawFetch(path);
+  const disposition = res.headers.get('Content-Disposition') ?? '';
+  const match = /filename="?([^";]+)"?/i.exec(disposition);
+  return { blob: await res.blob(), fileName: match?.[1]?.trim() || null };
+}
+
+export const serverReachable = () => fetch(`${ORIGIN}/health`, { cache: 'no-store' }).then(() => true, () => false);
+
 export function refresh() {
   refreshing ||= call('/auth/refresh', { method: 'POST' }, false)
     .then(j => { setSession(j.data.accessToken); return j.data; })
@@ -30,6 +64,7 @@ export function refresh() {
 const send = (method: string) => <T = any>(path: string, body?: unknown): Promise<T> => call(path, { method, body: body === undefined ? undefined : JSON.stringify(body) }).then(j => j.data);
 export const api = {
   get: <T = any>(p: string): Promise<T> => call(p).then(j => j.data),
+  getWithMeta: <T = any, M = any>(p: string): Promise<{ data: T; meta: M }> => call(p).then(j => ({ data: j.data, meta: j.meta as M })),
   async list<T>(path: string): Promise<T[]> {
     const items: T[] = [];
     const separator = path.includes('?') ? '&' : '?';
@@ -39,7 +74,7 @@ export const api = {
       if (!meta?.hasMore) return items;
     }
   },
-  post: send('POST'), patch: send('PATCH'), del: send('DELETE')
+  post: send('POST'), put: send('PUT'), patch: send('PATCH'), del: send('DELETE')
 };
 export function connectSocket() {
   if (socket) return socket;
@@ -62,3 +97,18 @@ export function connectSocket() {
   return client;
 }
 export function closeSocket() { socket?.disconnect(); socket = null; }
+
+export async function uploadZip(workspaceId: string, file: File): Promise<import('@conote/contracts').ZipImportReport> {
+  const response = await rawFetch(`/workspaces/${workspaceId}/import-zip`, {
+    method: 'POST', body: file, headers: { 'Content-Type': 'application/zip' }
+  });
+  return (await response.json()).data;
+}
+
+export async function uploadFile(pageId:string,file:File):Promise<import('@conote/contracts').Attachment>{
+  if(file.size>5*1024*1024)throw new Error('Choose a file up to 5 MB.');
+  const response=await rawFetch('/pages/'+pageId+'/files',{
+    method:'POST',body:file,headers:{'Content-Type':'application/octet-stream'}
+  });
+  return (await response.json()).data;
+}

@@ -192,14 +192,17 @@ Emitted strictly to the initiating client when an optimistic version check fails
 ### 3.4 Workspace & Page REST Broadcast Events
 
 REST mutations broadcast lightweight sync events to `workspace:<workspaceId>`:
-- `server:page_created`: `{ workspaceId, page }`
+- `server:page_created`: `{ workspaceId, page }` (also emitted for every page created by duplication)
 - `server:page_updated`: `{ workspaceId, page }`
-- `server:page_deleted`: `{ workspaceId, pageId, deletedIds, deletedCount }`
+- `server:page_deleted`: `{ workspaceId, pageId, deletedIds, deletedCount }` (soft delete)
 - `server:page_restored`: `{ workspaceId, page, restoredCount }`
 - `server:workspace_updated`: `{ workspace }`
 - `server:workspace_member_added`: `{ workspaceId, member }`
 - `server:workspace_member_updated`: `{ workspaceId, member }`
 - `server:workspace_member_removed`: `{ workspaceId, userId }`
+- `server:share_links_updated`: `{ workspaceId, pageId }` — emitted when a share link is created or revoked; open Share dialogs should refetch access/links.
+- `server:trash_updated`: `{ workspaceId }` — emitted when trash changes from permanent delete, empty trash, or lazy purge; open Trash views should refetch.
+- `server:comment_counts_updated`: see §3.6.
 
 ---
 
@@ -217,9 +220,84 @@ Emitted when a user is removed from a workspace, demoted in role, a workspace is
 ```
 **Server & Client Action**: The server forcefully removes the socket from the affected `workspace:<id>` and `page:<id>` rooms, removes its presence (emitting `server:user_left` if needed), and rejects subsequent room operations. The client should exit edit mode or redirect.
 
+### 3.6 Collaboration Events (Comments, Notifications, Versions)
+
+These events are broadcast by REST mutations (via the shared realtime broadcaster) and should be consumed by every client on the relevant room:
+
+- `server:comment_created` → `page:<pageId>`
+  ```typescript
+  { pageId: string; blockId: string; comment: Comment } // Comment includes parentId and mentions
+  ```
+- `server:comment_updated` → `page:<pageId>`
+  ```typescript
+  { pageId: string; blockId: string; comment: Comment }
+  ```
+- `server:comment_deleted` → `page:<pageId>`
+  ```typescript
+  { pageId: string; blockId: string; commentId: string }
+  ```
+  Deleting a thread root emits one event per removed comment (root plus replies).
+- `server:comment_counts_updated` → `workspace:<workspaceId>`
+  ```typescript
+  { workspaceId: string; pageId: string; unresolvedThreads: number }
+  ```
+  Emitted after comment create, resolve/reopen, and delete. Used to update sidebar/page unresolved thread badges.
+- `server:notification` → `user:<userId>` (auto-joined on connection)
+  ```typescript
+  { notification: Notification } // includes optional blockId/commentId for deep links
+  ```
+  Emitted for every newly created notification (mention, comment/reply, invite, permission_change).
+- `server:version_restored` → `page:<pageId>`
+  ```typescript
+  { pageId: string; versionId: string; versionNumber: number; actorId: string }
+  ```
+  Sent after a successful restore, additionally to the per-block `server:block_applied` events. Clients should not toast the actor; collaborators see a toast, refetch or refresh their draft safely, and resolve any local conflict via the existing `409`/batch conflict flow rather than dropping unsaved input.
+- `server:version_updated` → `page:<pageId>`
+  ```typescript
+  { pageId: string; version: VersionSnapshotSummary }
+  ```
+  Sent when a snapshot is renamed (`PATCH /api/v1/versions/:id`).
+
+### 3.7 Reconnect Expectations for Collaboration Data
+
+On reconnect, in addition to the page block resync described in §4, clients should refetch:
+- `GET /api/v1/pages/:id/comments` (or `/blocks/:id/comments` for an open thread),
+- `GET /api/v1/notifications?page=1&limit=20` for the bell badge/list,
+- `GET /api/v1/pages/:id/versions` when the version history dialog is open,
+and then re-join workspace/page rooms (`client:join_workspace`, `client:join_page`). The web app refreshes comments and notifications on `connect`.
+
 ---
 
-## 4. Reconnection & Resynchronization
+## 4. Yjs Presence WebSocket (`/yjs/<pageId>`)
+
+The API also hosts a lightweight Yjs awareness WebSocket on the same HTTP port (separate from Socket.IO) for live mouse cursors. It is **not** a document persistence channel: sync updates are ephemeral in-memory.
+
+### 4.1 Authentication: Single-Use Tickets
+- Clients first call `POST /api/v1/pages/:id/yjs-ticket` with `Authorization: Bearer <accessToken>`.
+  - Response: `{ ticket, expiresAt }`. Tickets are ~43-char URL-safe random strings with a **30-second TTL**, stored in process memory (single Render instance), bound to `{ userId, pageId, workspaceId, sessionId? }`, and **single-use**.
+  - Requires page view access (`owner`, `admin`, `member`, or `guest`); non-members receive `403`, deleted pages `404`, invalid page IDs `400`.
+- The client opens `ws://<api>/yjs/<pageId>?ticket=<ticket>` (via `y-websocket` params). Do not put the JWT or other long-lived tokens in the WebSocket URL.
+- On HTTP upgrade, the server:
+  1. consumes and validates the ticket (missing room/ticket → `400`, unknown/expired/reused → `401`);
+  2. requires the room name to equal the ticket `pageId` (mismatch → `403`);
+  3. re-verifies page/workspace membership against MongoDB and rejects non-members or workspace mismatches (`403`);
+  4. enforces caps: **5** concurrent Yjs connections per user (`429`), **100** active rooms per workspace (`503`), **64 KB** max message size (frame close `1009`), and **120 messages per 10 seconds** per connection (close `1008` on flood).
+
+### 4.2 Identity & Awareness Rules
+- The server derives awareness identity from the authenticated user record (`user: { id, name, color }`) and **overwrites any client-supplied `user` field** in awareness updates.
+- A connection may only modify awareness states for client IDs it owns; updates claiming another connection's client ID are dropped.
+- `cursor` and `blockId` fields supplied by the client are preserved. On disconnect, owned awareness states are removed and broadcast.
+- Rooms are destroyed when the last connection leaves; no hub data is persisted.
+
+### 4.3 Revocation
+When Socket.IO evicts users/pages/workspaces (`server:permission_revoked` paths for role demotion, member removal, workspace archive, or page deletion) or disconnects a user/session, the API also closes matching Yjs sockets with code `1008` and the revocation reason. Clients reconnect by requesting a fresh ticket.
+
+### 4.4 Client Reconnect
+`y-websocket` is configured without auto-reconnect (`connect: false`, `shouldReconnect: () => false`); the web client fetches a fresh ticket before each connection attempt and retries with bounded backoff. Failed ticket requests do not expose long-lived credentials.
+
+---
+
+## 5. Reconnection & Resynchronization
 
 When a client loses network connection:
 1. **Refresh & Re-authenticate**: If the access token is near expiry, call `POST /api/v1/auth/refresh` before connecting (or emit `client:reauth` while connected) so handshake auth succeeds.
@@ -227,4 +305,13 @@ When a client loses network connection:
    - Invoke `GET /api/v1/pages/:id/blocks` to fetch the authoritative block list and latest `version` numbers.
    - Reconcile local unsynced edits against server versions (bumping `expectedVersion` if needed).
    - Re-join `page:<pageId>` via `client:join_page` (and `workspace:<workspaceId>` via `client:join_workspace`).
+   - Refetch collaboration state that may have changed while offline: page comments, notifications, and (if open) version history.
 3. **Idempotency**: Every `client:block_op` carries a UUID `opId`. The server caches outcomes per `(pageId, opId)` for `60 seconds` (bounded to `10,000` entries) so network retries receive the original result without double-applying mutations.
+
+## Database invalidation
+
+After a row, schema, view or database mutation, server:database_updated sends workspaceId and databaseId to the workspace room. Refetch the selected view or row and sidebar on receipt or reconnect. Trash operations also emit server:trash_updated.
+
+## Rich blocks
+
+Rich widgets use server:block_applied and the existing page refresh path, including reconnect. Reference previews listen for server:database_updated and page updates. Attachment bytes stay on authenticated HTTP routes.

@@ -1,5 +1,5 @@
-import type { BlockProperties, BlockType } from '@conote/contracts';
-import { sanitizeImportedText } from './sanitize.js';
+import { BlockTypeEnum, BlockPropertiesSchema, WebUrlSchema, type BlockProperties, type BlockType } from '@conote/contracts';
+import { safeJsonParse, sanitizeImportedText } from './sanitize.js';
 
 export interface ParsedBlockDraft {
   type: BlockType;
@@ -31,6 +31,50 @@ export function parseMarkdownToBlocks(rawMarkdown: string): ParsedBlockDraft[] {
     if (trimmed.length === 0) {
       flushParagraph();
       i += 1;
+      continue;
+    }
+
+    // CoNote exports include a readable fallback for other Markdown viewers.
+    const metadata = /^<!--conote:([A-Za-z0-9_\-]+)-->$/.exec(trimmed);
+    if (metadata && metadata[1].length <= 120000) {
+      const data = safeJsonParse(Buffer.from(metadata[1], 'base64url').toString('utf8')) as ParsedBlockDraft;
+      const end = lines.indexOf('<!--/conote-->', i + 1);
+      const props = BlockPropertiesSchema.safeParse(data?.properties);
+      const type = BlockTypeEnum.safeParse(data?.type);
+      if (end !== -1 && type.success && props.success && typeof data.content === 'string' &&
+          Buffer.byteLength(JSON.stringify(props.data)) <= 16384) {
+        flushParagraph();
+        blocks.push({type:type.data, content:sanitizeImportedText(data.content), properties:props.data});
+        i = end + 1;
+        continue;
+      }
+    }
+
+    const link = /^(!?)\[([^\]]*)\]\((https?:\/\/[^\s]+)\)$/.exec(trimmed);
+    if (link && WebUrlSchema.safeParse(link[3]).success) {
+      flushParagraph();
+      const label = sanitizeImportedText(link[2]);
+      blocks.push({type:link[1] ? 'image' : 'bookmark', content:label, properties:{url:link[3],alt:label}});
+      i++;
+      continue;
+    }
+    if (trimmed === '$$' && lines.indexOf('$$', i + 1) > i) {
+      flushParagraph();
+      const end = lines.indexOf('$$', i + 1);
+      blocks.push({type:'equation',content:sanitizeImportedText(lines.slice(i+1,end).join('\n')),properties:{}});
+      i=end+1;
+      continue;
+    }
+    if (trimmed.startsWith('|') && /^\s*\|[ :|-]+\|\s*$/.test(lines[i+1] ?? '')) {
+      flushParagraph();
+      const cells = (s:string) => s.trim().replace(/^\||\|$/g,'').split('|').slice(0,24).map(v=>sanitizeImportedText(v.trim(),2000));
+      const grid = [cells(line)];
+      i+=2;
+      while (grid.length<100 && lines[i]?.trim().startsWith('|')) {
+        const row = cells(lines[i++]);
+        grid.push(grid[0].map((_,index)=>row[index]??''));
+      }
+      blocks.push({type:'table',content:'',properties:{grid,header:true}});
       continue;
     }
 

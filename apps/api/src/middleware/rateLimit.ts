@@ -58,16 +58,30 @@ export function createStrictAuthRateLimiter(options?: RateLimiterOptions): RateL
   );
 }
 
-export function createUserSearchRateLimiter(options?: RateLimiterOptions): RateLimitRequestHandler {
+export function createInviteRateLimiter(options?: RateLimiterOptions): RateLimitRequestHandler {
   return createRateLimiter(
     {
-      windowMs: config.USER_SEARCH_RATE_LIMIT_WINDOW_MS,
-      max: config.USER_SEARCH_RATE_LIMIT_MAX_REQUESTS,
-      message: 'Too many user search requests, please try again later'
+      windowMs: config.INVITE_RATE_LIMIT_WINDOW_MS,
+      max: config.INVITE_RATE_LIMIT_MAX_REQUESTS,
+      message: 'Too many workspace invite requests, please try again later'
     },
     {
       ...options,
       keyGenerator: (req: Request) => req.user?.id ?? ipKeyGenerator(req.ip ?? '127.0.0.1')
+    }
+  );
+}
+
+export function createShareLinkRateLimiter(options?: RateLimiterOptions): RateLimitRequestHandler {
+  return createRateLimiter(
+    {
+      windowMs: config.SHARE_LINK_RATE_LIMIT_WINDOW_MS,
+      max: config.SHARE_LINK_RATE_LIMIT_MAX_REQUESTS,
+      message: 'Too many share link requests, please try again later'
+    },
+    {
+      ...options,
+      keyGenerator: (req: Request) => ipKeyGenerator(req.ip ?? '127.0.0.1')
     }
   );
 }

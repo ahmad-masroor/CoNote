@@ -11,6 +11,9 @@ export interface ImportRecordDocument extends Document<Types.ObjectId> {
   originalFileName: string;
   blocksCreated: number;
   importedBy: Types.ObjectId;
+  turns?: { role: 'user' | 'assistant'; text: string }[];
+  turnCount: number;
+  transcriptTruncated: boolean;
   createdAt: Date;
 }
 
@@ -46,7 +49,13 @@ const importRecordSchema = new Schema<ImportRecordDocument>(
       type: Schema.Types.ObjectId,
       ref: 'User',
       required: true
-    }
+    },
+    turns: {
+      type: [{ _id: false, role: { type: String, enum: ['user', 'assistant'] }, text: String }],
+      select: false
+    },
+    turnCount: { type: Number, default: 0 },
+    transcriptTruncated: { type: Boolean, default: false }
   },
   {
     collection: 'import_records',
@@ -69,6 +78,7 @@ export interface ImportRecordLean {
   originalFileName: string;
   blocksCreated: number;
   importedBy: Types.ObjectId | string;
+  turnCount?: number;
   createdAt: Date | string;
 }
 
@@ -81,6 +91,7 @@ export function toImportRecordDto(doc: ImportRecordLean): ImportRecordDto {
     originalFileName: doc.originalFileName,
     blocksCreated: doc.blocksCreated,
     importedBy: String(doc.importedBy),
+    turnCount: doc.turnCount ?? 0,
     createdAt: doc.createdAt instanceof Date ? doc.createdAt.toISOString() : doc.createdAt
   };
 }

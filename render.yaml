@@ -26,9 +26,9 @@ services:
       - key: TRUST_PROXY
         value: "1"
       - key: COOKIE_SAMESITE
-        value: none
+        value: lax
       - key: COOKIE_ALLOW_SAMESITE_NONE
-        value: "true"
+        value: "false"
       - key: COOKIE_SECURE
         value: "true"
       - key: LOG_LEVEL

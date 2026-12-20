@@ -13,6 +13,7 @@ export interface WorkspaceDocument extends Document<Types.ObjectId> {
   slug: string;
   ownerId: Types.ObjectId;
   isArchived: boolean;
+  pageTreeRevision?: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -41,6 +42,11 @@ const workspaceSchema = new Schema<WorkspaceDocument>(
     isArchived: {
       type: Boolean,
       default: false
+    },
+    pageTreeRevision: {
+      type: Number,
+      default: 0,
+      select: false
     }
   },
   {

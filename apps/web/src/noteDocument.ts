@@ -1,4 +1,4 @@
-import type { Block, InlineMarkRange } from '@conote/contracts';
+import { WebUrlSchema, type Block, type InlineMarkRange } from '@conote/contracts';
 import { isHistoryTransaction } from 'prosemirror-history';
 import { Schema, type Mark, type Node as PMNode, type NodeSpec } from 'prosemirror-model';
 import { Plugin, type Transaction } from 'prosemirror-state';
@@ -15,11 +15,19 @@ const MAX_MARK_RUNS = 128;
 const block = { group: 'block', attrs: { id: { default: null }, properties: { default: {} } } };
 const blockDOMAttrs = (node: PMNode) => ({
   class: `note-block note-${node.type.name}`,
+  style: [
+    /^#[a-f0-9]{6}$/i.test(node.attrs.properties?.color) ? 'color:'+node.attrs.properties.color : '',
+    Number.isInteger(node.attrs.properties?.indent) ? 'margin-inline-start:'+Math.min(8,node.attrs.properties.indent)*1.4+'em' : ''
+  ].filter(Boolean).join(';') || null,
   'data-b': typeof node.attrs.id === 'string' ? node.attrs.id : ''
 });
 
 function textBlock(tag: string, defining = true): NodeSpec {
   return { ...block, content: 'inline*', defining, parseDOM: [{ tag }], toDOM: node => [tag, blockDOMAttrs(node), 0] };
+}
+
+function widgetBlock():NodeSpec {
+  return {...block,content:'inline*',defining:true,toDOM:node=>['section',blockDOMAttrs(node),0]};
 }
 
 function listBlock(tag: 'ul' | 'ol'): NodeSpec {
@@ -76,6 +84,10 @@ export const noteSchema = new Schema({
       parseDOM: [{ tag: 'aside', getAttrs: dom => ({ properties: { calloutType: calloutType(dom.getAttribute('data-callout-type')) } }) }],
       toDOM: node => ['aside', { ...blockDOMAttrs(node), 'data-callout-type': calloutType(node.attrs.properties?.calloutType) }, 0]
     },
+    toggle: widgetBlock(), table: widgetBlock(), image: widgetBlock(),
+    file: widgetBlock(), bookmark: widgetBlock(), embed: widgetBlock(),
+    equation: widgetBlock(), columns: widgetBlock(), page_link: widgetBlock(),
+    toc: widgetBlock(), database_view: widgetBlock(),
     text: { group: 'inline' },
     hard_break: {
       inline: true, group: 'inline', selectable: false, linebreakReplacement: true,
@@ -103,6 +115,22 @@ export const noteSchema = new Schema({
       ],
       toDOM: () => ['u', 0]
     },
+    code: {parseDOM:[{tag:'code'}],toDOM:()=>['code',0]},
+    strike: {parseDOM:[{tag:'s'},{tag:'del'},{tag:'strike'}],toDOM:()=>['s',0]},
+    link: {
+      attrs:{value:{}},inclusive:false,
+      parseDOM:[{tag:'a[href]',getAttrs:dom=>{
+        const value=dom.getAttribute('href');
+        return WebUrlSchema.safeParse(value).success?{value}:false;
+      }}],
+      toDOM:m=>['a',{href:WebUrlSchema.safeParse(m.attrs.value).success?m.attrs.value:null,rel:'noopener noreferrer',target:'_blank'},0]
+    },
+    pageRef:{attrs:{value:{}},inclusive:false,toDOM:m=>['a',{href:'#/p/'+encodeURIComponent(m.attrs.value)},0]},
+    mention:{attrs:{value:{}},inclusive:false,toDOM:m=>['span',{class:'note-mention','data-member':m.attrs.value},0]},
+    date:{attrs:{value:{}},inclusive:false,toDOM:m=>['time',{datetime:m.attrs.value},0]},
+    highlight:{attrs:{value:{}},toDOM:m=>['mark',{style:'background-color:'+m.attrs.value},0]},
+    textColor:{attrs:{value:{}},toDOM:m=>['span',{style:'color:'+m.attrs.value},0]},
+    math:{inclusive:false,toDOM:()=>['span',{class:'math-source'},0]},
     font: {
       attrs: { family: { default: 'sans', validate: value => {
         if (!isFont(value)) throw new RangeError('Invalid note font family');
@@ -146,7 +174,8 @@ export function toNoteDocument(blocks: readonly NoteBlock[]): PMNode {
       Number.isInteger(range.from) && Number.isInteger(range.to) && range.from >= 0 && range.from < range.to && range.to <= limit
     ).sort((a, b) => a.from - b.from) : [];
     let end = 0, count = 0;
-    for (const { from, to, bold, italic, underline, font } of ranges) {
+    for (const range of ranges) {
+      const { from, to, bold, italic, underline, font } = range;
       if (count === MAX_MARK_RUNS) break;
       if (from < end) continue;
       const styles: Mark[] = [];
@@ -154,6 +183,14 @@ export function toNoteDocument(blocks: readonly NoteBlock[]): PMNode {
       if (italic === true) styles.push(marks.italic.create());
       if (underline === true) styles.push(marks.underline.create());
       if (isFont(font)) styles.push(marks.font.create({ family: font }));
+      for (const key of ['code','strike','math'] as const) if (range[key] === true) styles.push(marks[key].create());
+      for (const key of ['highlight','textColor','link','pageRef','mention','date'] as const) {
+        const value=range[key];
+        if (typeof value !== 'string') continue;
+        if (key === 'link' && !WebUrlSchema.safeParse(value).success) continue;
+        if ((key==='highlight'||key==='textColor')&&!/^#[a-f0-9]{6}$/i.test(value)) continue;
+        styles.push(marks[key].create({value}));
+      }
       if (!styles.length) continue;
       append(content.slice(end, from));
       append(content.slice(from, to), styles);
@@ -184,11 +221,14 @@ export function fromNoteDocument(doc: PMNode): NoteBlock[] {
         const name = mark.type.name;
         if (name === 'bold' || name === 'italic' || name === 'underline') range[name] = true;
         if (name === 'font' && isFont(mark.attrs.family)) range.font = mark.attrs.family;
+        if (name==='code'||name==='strike'||name==='math') range[name]=true;
+        if (name==='highlight'||name==='textColor'||name==='link'||name==='pageRef'||name==='mention'||name==='date') range[name]=mark.attrs.value;
       }
-      if (!(range.bold || range.italic || range.underline || range.font)) return;
+      if (Object.keys(range).length===2) return;
       const prev = ranges.at(-1);
-      if (prev?.to === from && prev.bold === range.bold && prev.italic === range.italic &&
-          prev.underline === range.underline && prev.font === range.font) prev.to = to;
+      const same = prev && Object.keys(prev).length === Object.keys(range).length &&
+        (Object.keys(range) as (keyof InlineMarkRange)[]).every(key=>key==='from'||key==='to'||prev[key]===range[key]);
+      if (same && prev.to === from) prev.to = to;
       else ranges.push(range);
     });
     if (ranges.length) properties.inlineMarks = ranges;

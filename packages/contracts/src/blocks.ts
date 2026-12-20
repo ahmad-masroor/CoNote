@@ -11,26 +11,62 @@ export const BlockTypeEnum = z.enum([
   'code_block',
   'quote',
   'divider',
-  'callout'
+  'callout',
+  'toggle', 'table', 'image', 'file', 'bookmark', 'embed', 'equation',
+  'columns', 'page_link', 'toc', 'database_view'
 ]);
 
 export type BlockType = z.infer<typeof BlockTypeEnum>;
 
 export const BlockFontEnum = z.enum(['sans', 'serif', 'mono']);
+const objectId = z.string().regex(/^[0-9a-f]{24}$/i);
+const color = z.string().regex(/^#[0-9a-f]{6}$/i);
+export const WebUrlSchema = z.string().max(2048).url().regex(/^https?:\/\//i);
+export const EmbedUrlSchema = WebUrlSchema.refine(value => {
+  try {
+    const url = new URL(value);
+    return (url.origin === 'https://www.youtube-nocookie.com' && /^\/embed\/[a-zA-Z0-9_-]+$/.test(url.pathname)) ||
+      (url.origin === 'https://player.vimeo.com' && /^\/video\/\d+$/.test(url.pathname));
+  } catch { return false; }
+});
 export const InlineMarkRangeSchema = z.object({
   from: z.number().int().min(0).max(50000),
   to: z.number().int().min(1).max(50000),
   bold: z.literal(true).optional(),
   italic: z.literal(true).optional(),
   underline: z.literal(true).optional(),
+  code: z.literal(true).optional(),
+  strike: z.literal(true).optional(),
+  highlight: color.optional(),
+  textColor: color.optional(),
+  link: WebUrlSchema.optional(),
+  pageRef: objectId.optional(),
+  mention: objectId.optional(),
+  date: z.string().date().optional(),
+  math: z.literal(true).optional(),
   font: BlockFontEnum.optional()
-}).strict().refine(mark => mark.from < mark.to && !!(mark.bold || mark.italic || mark.underline || mark.font),
+}).strict().refine(mark => mark.from < mark.to && Object.values(mark).filter(v => v !== undefined).length > 2,
   'A format range must style at least one character');
 
 export type InlineMarkRange = z.infer<typeof InlineMarkRangeSchema>;
 
 export const BlockPropertiesSchema = z.object({
   checked: z.boolean().optional(),
+  indent: z.number().int().min(0).max(8).optional(),
+  color: color.optional(),
+  children: z.array(z.string().max(4000)).max(100).optional(),
+  grid: z.array(z.array(z.string().max(2000)).min(1).max(24)).min(1).max(100)
+    .refine(rows => rows.every(row => row.length === rows[0].length)).optional(),
+  header: z.boolean().optional(),
+  columns: z.array(z.array(z.string().max(4000)).max(100)).min(2).max(4).optional(),
+  assetId: objectId.optional(),
+  fileName: z.string().max(255).optional(),
+  alt: z.string().max(500).optional(),
+  width: z.number().int().min(10).max(100).optional(),
+  url: WebUrlSchema.optional(),
+  pageRef: objectId.optional(),
+  databaseId: objectId.optional(),
+  viewId: objectId.optional(),
   language: z.string().optional(),
   calloutType: z.enum(['info', 'warning', 'tip', 'caution']).optional(),
   level: z.number().int().min(1).max(3).optional(),
@@ -120,3 +156,12 @@ export const BlockOperationSchema = z.object({
 });
 
 export type BlockOperation = z.infer<typeof BlockOperationSchema>;
+
+export const BacklinksSchema = z.array(z.object({ id:objectId, title:z.string() }));
+export type Backlinks = z.infer<typeof BacklinksSchema>;
+export const AttachmentSchema = z.object({
+  id:objectId, mime:z.enum(['image/png','image/jpeg','image/gif','image/webp','application/pdf','text/plain']),
+  size:z.number().int().positive().max(5*1024*1024)
+});
+export type Attachment = z.infer<typeof AttachmentSchema>;
+export const FileParamsSchema = z.object({ id:objectId, fileId:objectId });

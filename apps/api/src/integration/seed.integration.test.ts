@@ -1,8 +1,18 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../config/index.js';
 import { hashPassword, pickPresenceColor, verifyPassword } from '../lib/crypto.js';
+import { BlockModel } from '../modules/blocks/blocks.model.js';
+import { CommentModel } from '../modules/comments/comments.model.js';
+import {
+  DatabaseModel,
+  DatabaseRowModel,
+  DatabaseViewModel
+} from '../modules/databases/databases.model.js';
+import { ImportRecordModel } from '../modules/imports/imports.model.js';
 import { PageModel } from '../modules/pages/pages.model.js';
+import { ShareLinkModel } from '../modules/sharing/sharing.model.js';
 import { UserModel } from '../modules/users/users.model.js';
+import { VersionSnapshotModel } from '../modules/versions/versions.model.js';
 import {
   WorkspaceMembershipModel,
   WorkspaceModel
@@ -49,6 +59,31 @@ describe('Dev Seed Script Integration', () => {
       pagesCreated: 4
     });
 
+    const readDemoCounts = async () => {
+      await connectTestDatabase();
+      return {
+        blocks: await BlockModel.countDocuments({}).exec(),
+        comments: await CommentModel.countDocuments({}).exec(),
+        versionSnapshots: await VersionSnapshotModel.countDocuments({}).exec(),
+        shares: await ShareLinkModel.countDocuments({}).exec(),
+        databases: await DatabaseModel.countDocuments({}).exec(),
+        databaseRows: await DatabaseRowModel.countDocuments({}).exec(),
+        databaseViews: await DatabaseViewModel.countDocuments({}).exec(),
+        importRecords: await ImportRecordModel.countDocuments({}).exec()
+      };
+    };
+    const expectedDemoCounts = {
+      blocks: 10,
+      comments: 2,
+      versionSnapshots: 1,
+      shares: 1,
+      databases: 2,
+      databaseRows: 5,
+      databaseViews: 4,
+      importRecords: 1
+    };
+    expect(await readDemoCounts()).toEqual(expectedDemoCounts);
+
     const second = await runSeed();
     expect(second).toEqual({
       usersCreated: 0,
@@ -58,10 +93,11 @@ describe('Dev Seed Script Integration', () => {
     });
 
     await connectTestDatabase();
+    expect(await readDemoCounts()).toEqual(expectedDemoCounts);
     expect(await UserModel.countDocuments({}).exec()).toBe(4);
     expect(await WorkspaceModel.countDocuments({}).exec()).toBe(1);
     expect(await WorkspaceMembershipModel.countDocuments({}).exec()).toBe(4);
-    expect(await PageModel.countDocuments({}).exec()).toBe(4);
+    expect(await PageModel.countDocuments({}).exec()).toBe(9);
   });
 
   it('resets mismatched seed user password without rehashing valid seed users or touching non-seed users', async () => {

@@ -150,7 +150,8 @@ describe('Environment configuration', () => {
     const defaultCfg = loadConfig({ NODE_ENV: 'test' });
     expect(defaultCfg.TRUST_PROXY).toBe(false);
     expect(defaultCfg.AUTH_RATE_LIMIT_MAX_REQUESTS).toBeLessThan(defaultCfg.RATE_LIMIT_MAX_REQUESTS);
-    expect(defaultCfg.USER_SEARCH_RATE_LIMIT_MAX_REQUESTS).toBe(20);
+    expect(defaultCfg.INVITE_RATE_LIMIT_MAX_REQUESTS).toBe(20);
+    expect(defaultCfg.SHARE_LINK_RATE_LIMIT_MAX_REQUESTS).toBe(60);
 
     const hopCfg = loadConfig({ NODE_ENV: 'test', TRUST_PROXY: '1' });
     expect(hopCfg.TRUST_PROXY).toBe(1);

@@ -5,6 +5,8 @@ This roadmap breaks down the development of CoNote into incremental, reviewable 
 > [!NOTE]
 > Features are marked completed only when their production code, tests, and integration have passed verification. Documentation alone does not mark a phase complete.
 
+> The original sprint checklist below is historical and predates the React editor and later Phase 1–4 work. For the current branch status, see `docs/planning/AGENT_RECON.md` and `docs/features/PHASE_5_7_STATUS.md`.
+
 ---
 
 ## Milestone Overview
@@ -82,3 +84,19 @@ flowchart LR
 - [ ] Workspace full-text search across titles and block content.
 - [ ] Comprehensive WCAG 2.1 AA accessibility audit (screen reader test, contrast, keyboard traps).
 - [ ] End-to-end integration test suite and final release candidate.
+
+## Phase 3 local delivery
+
+Typed databases, six shared views, row pages, CSV and Markdown export, CSV import and database trash are implemented. The editor entry point ships with the phase 4 block schema. Relation, rollup and row templates remain stretch work.
+
+## Phase 4 local delivery
+
+The current upgrade plan uses phase 4 for editor extensions. See PHASE_4_EDITOR.md for the rich blocks, attachments and links. See PHASE_3_DATABASES.md for phase 3. Historical sprint numbers above refer to the original backend plan.
+
+## Current final-features branch status (2026-12-21)
+
+Phases 5 and 6 are implemented. Remaining work is validation against real provider exports, a manual screen-reader pass, checks on the deployed Vercel origin, and release screenshots. Phase 7 has a route authorization matrix, route-level code splitting, automated accessibility scans in both themes, performance measurements for large pages and databases, and a three-account browser walkthrough. The non-LLM decision and no-Playwright decision are recorded in ADR-008. See `docs/features/PHASE_5_7_STATUS.md`.
+
+### Board (after phase 7)
+
+Delivered: personal spaces of page cards with drag and menu moves, an automatic Unsorted tray and a read-only Teammates view. See `docs/features/PHASE_5_7_STATUS.md`. Possible next steps: shared team spaces, live database cards (tasks due this week), pinning a card to the overview.

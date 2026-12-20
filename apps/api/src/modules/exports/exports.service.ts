@@ -50,6 +50,27 @@ export function serializeBlocksToMarkdown(blocks: Block[]): string {
 
     const content = sanitizeImportedText(block.content);
 
+    const p=block.properties;
+    const rich=['toggle','table','columns','equation','bookmark','embed','image','file','page_link','toc','database_view'].includes(block.type);
+    if(rich || p.inlineMarks?.length || p.indent || p.color) {
+      const metadata=Buffer.from(JSON.stringify({type:block.type,content,properties:p})).toString('base64url');
+      let fallback=content;
+      if(block.type==='table' && p.grid?.length) {
+        const rows=p.grid.map(r=>'| '+r.map(s=>s.replaceAll('|','\\|').replaceAll('\n',' ')).join(' | ')+' |');
+        rows.splice(1,0,'| '+p.grid[0].map(()=> '---').join(' | ')+' |');
+        fallback=rows.join('\n');
+      }
+      if(block.type==='toggle')fallback=[content,...p.children??[]].join('\n- ');
+      if(block.type==='columns')fallback=[content,...p.columns?.flat()??[]].join('\n\n');
+      if(block.type==='equation')fallback='$$\n'+content+'\n$$';
+      if(block.type==='toc')fallback='[TOC]';
+      if(block.type==='page_link')fallback='['+(content||'Page')+'](#/p/'+p.pageRef+')';
+      if(block.type==='database_view')fallback='['+(content||'Database')+'](#/db/'+p.databaseId+')';
+      if(p.url)fallback=(block.type==='image'?'!':'')+'['+(content||p.alt||p.url)+']('+p.url+')';
+      else if(p.assetId)fallback=[p.fileName,p.alt,content].filter(Boolean).join(' · ');
+      sections.push('<!--conote:'+metadata+'-->\n'+fallback.replaceAll('<!--/conote-->','')+'\n<!--/conote-->');
+      continue;
+    }
     switch (block.type) {
       case 'heading_1':
         sections.push(`# ${content}`);

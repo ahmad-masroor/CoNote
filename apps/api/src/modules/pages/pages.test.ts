@@ -52,11 +52,23 @@ const stores = vi.hoisted(() => ({
   users: [] as StoredUser[],
   workspaces: [] as StoredWorkspace[],
   memberships: [] as StoredMembership[],
-  pages: [] as StoredPage[]
+  pages: [] as StoredPage[],
+  transactionsSupported: true
 }));
 
 vi.mock('../../db/connection.js', () => ({
   getDatabaseStatus: () => ({ status: 'connected', isConnected: true, readyState: 1 })
+}));
+
+// Pages here have no database rows; the real models would wait for a connection.
+vi.mock('../databases/databases.model.js', () => {
+  const none = { distinct: () => ({ exec: async () => [] }) };
+  return { DatabaseModel: { find: () => none }, DatabaseRowModel: { find: () => none, exists: async () => null } };
+});
+
+vi.mock('../../db/transaction.js', () => ({
+  withOptionalTransaction: async (work: (session: { inTransaction: () => boolean } | null) => Promise<unknown>) =>
+    work(stores.transactionsSupported ? { inTransaction: () => true } : null)
 }));
 
 vi.mock('../users/users.model.js', () => ({
@@ -78,6 +90,7 @@ vi.mock('../users/users.model.js', () => ({
 
 vi.mock('../workspaces/workspaces.model.js', () => ({
   WorkspaceModel: {
+    updateOne: () => ({ exec: async () => ({ matchedCount: 1 }) }),
     findById: (id: string | Types.ObjectId) => ({
       lean: () => ({
         exec: async () => stores.workspaces.find((w) => String(w._id) === String(id)) ?? null
@@ -116,9 +129,14 @@ vi.mock('./pages.model.js', async () => {
         return false;
       }
     }
-    if (filter._id && typeof filter._id === 'object' && '$in' in filter._id) {
+    if (filter._id && typeof filter._id === 'object' && '$nin' in filter._id) {
+      const ids = new Set(((filter._id as { $nin: unknown[] }).$nin ?? []).map(String));
+      if (ids.has(String(page._id))) return false;
+    } else if (filter._id && typeof filter._id === 'object' && '$in' in filter._id) {
       const ids = new Set(((filter._id as { $in: unknown[] }).$in ?? []).map(String));
       if (!ids.has(String(page._id))) return false;
+    } else if (filter._id !== undefined && String(page._id) !== String(filter._id)) {
+      return false;
     }
     return true;
   }
@@ -152,10 +170,30 @@ vi.mock('./pages.model.js', async () => {
       updatedAt: page.updatedAt.toISOString()
     }),
     PageModel: {
-      findById: (id: string | Types.ObjectId) => ({
-        lean: () => ({
+      findById: (id: string | Types.ObjectId) => {
+        const query = {
+          session: () => query,
+          lean: () => ({
+            exec: async () => stores.pages.find((p) => String(p._id) === String(id)) ?? null
+          }),
           exec: async () => stores.pages.find((p) => String(p._id) === String(id)) ?? null
-        })
+        };
+        return query;
+      },
+      updateOne: (
+        filter: Record<string, unknown>,
+        update: { $set: { parentPageId: string | null; orderIndex: number } }
+      ) => ({
+        exec: async () => {
+          const page = stores.pages.find((item) => matchPage(filter, item));
+          if (!page) return { matchedCount: 0 };
+          page.parentPageId = update.$set.parentPageId
+            ? new MongooseTypes.ObjectId(update.$set.parentPageId)
+            : null;
+          page.orderIndex = update.$set.orderIndex;
+          page.updatedAt = new Date();
+          return { matchedCount: 1 };
+        }
       }),
       findOne: (filter: Record<string, unknown>) => {
         let sortSpec: Record<string, 1 | -1> = {};
@@ -183,6 +221,7 @@ vi.mock('./pages.model.js', async () => {
         let skipVal = 0;
         let limitVal = 1000;
         const query = {
+          session: () => query,
           sort: (spec: Record<string, 1 | -1>) => {
             sortSpec = spec;
             return query;
@@ -306,6 +345,7 @@ describe('Hierarchical Pages endpoints', () => {
   let outsiderToken: string;
 
   beforeEach(() => {
+    stores.transactionsSupported = true;
     stores.users.length = 0;
     stores.workspaces.length = 0;
     stores.memberships.length = 0;
@@ -411,6 +451,13 @@ describe('Hierarchical Pages endpoints', () => {
       .send({ title: 'Unauthorized Create' });
     expect(guestCreate.status).toBe(403);
 
+    const unsafeCover = await request(app)
+      .post(`/api/v1/workspaces/${String(workspaceId)}/pages`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ title: 'Unsafe Cover', coverUrl: 'javascript:alert(1)' });
+    expect(unsafeCover.status).toBe(400);
+    expect(unsafeCover.body.error.code).toBe('VALIDATION_ERROR');
+
     const root1 = await request(app)
       .post(`/api/v1/workspaces/${String(workspaceId)}/pages`)
       .set('Authorization', `Bearer ${memberToken}`)
@@ -467,6 +514,97 @@ describe('Hierarchical Pages endpoints', () => {
     expect(outsiderTree.status).toBe(403);
   });
 
+  it('reorders sibling pages and moves them between parents with compact indexes', async () => {
+    const create = async (title: string, parentPageId?: string) => {
+      const response = await request(app)
+        .post(`/api/v1/workspaces/${String(workspaceId)}/pages`)
+        .set('Authorization', `Bearer ${memberToken}`)
+        .send({ title, ...(parentPageId ? { parentPageId } : {}) });
+      expect(response.status).toBe(201);
+      return response.body.data as { id: string; orderIndex: number; parentPageId: string | null };
+    };
+    const first = await create('First');
+    const second = await create('Second');
+    const third = await create('Third');
+    const parent = await create('Parent');
+    const child = await create('Child', parent.id);
+
+    const reordered = await request(app)
+      .post(`/api/v1/pages/${third.id}/reorder`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ parentPageId: null, orderIndex: 0 });
+    expect(reordered.status).toBe(200);
+    const moved = await request(app)
+      .post(`/api/v1/pages/${third.id}/reorder`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ parentPageId: parent.id, orderIndex: 0 });
+    expect(moved.status).toBe(200);
+    expect(moved.body.data.parentPageId).toBe(parent.id);
+
+    const tree = await request(app)
+      .get(`/api/v1/workspaces/${String(workspaceId)}/page-tree`)
+      .set('Authorization', `Bearer ${memberToken}`);
+    expect(tree.body.data.map((page: { id: string }) => page.id)).toEqual([
+      first.id,
+      second.id,
+      parent.id
+    ]);
+    expect(tree.body.data.map((page: { orderIndex: number }) => page.orderIndex)).toEqual([0, 1, 2]);
+    expect(tree.body.data[2].children.map((page: { id: string }) => page.id)).toEqual([
+      third.id,
+      child.id
+    ]);
+    expect(tree.body.data[2].children.map((page: { orderIndex: number }) => page.orderIndex)).toEqual([0, 1]);
+
+    const cycle = await request(app)
+      .post(`/api/v1/pages/${parent.id}/reorder`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ parentPageId: child.id, orderIndex: 0 });
+    expect(cycle.status).toBe(400);
+    expect(cycle.body.error.code).toBe('PAGE_CYCLE_DETECTED');
+  });
+
+  it('rejects reorder without transaction support and preserves every sibling order', async () => {
+    stores.transactionsSupported = false;
+    const first = await request(app)
+      .post(`/api/v1/workspaces/${String(workspaceId)}/pages`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ title: 'First' });
+    const second = await request(app)
+      .post(`/api/v1/workspaces/${String(workspaceId)}/pages`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ title: 'Second' });
+
+    const unsupported = await request(app)
+      .post(`/api/v1/pages/${second.body.data.id}/reorder`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ parentPageId: null, orderIndex: 0 });
+    expect(unsupported.status).toBe(503);
+    expect(unsupported.body.error.code).toBe('TRANSACTIONS_REQUIRED');
+
+    const guest = await request(app)
+      .post(`/api/v1/pages/${second.body.data.id}/reorder`)
+      .set('Authorization', `Bearer ${guestToken}`)
+      .send({ parentPageId: null, orderIndex: 0 });
+    expect(guest.status).toBe(403);
+
+    const tree = await request(app)
+      .get(`/api/v1/workspaces/${String(workspaceId)}/page-tree`)
+      .set('Authorization', `Bearer ${memberToken}`);
+    expect(tree.body.data.map((page: { id: string }) => page.id)).toEqual([
+      first.body.data.id,
+      second.body.data.id
+    ]);
+    expect(tree.body.data.map((page: { orderIndex: number }) => page.orderIndex)).toEqual([0, 1]);
+
+    const malformed = await request(app)
+      .post(`/api/v1/pages/${second.body.data.id}/reorder`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ parentPageId: 'not-an-object-id', orderIndex: 0 });
+    expect(malformed.status).toBe(400);
+    expect(malformed.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
   it('prevents self-parenting, cycles, and exceeding max nesting depth of 8', async () => {
     let parentId: string | null = null;
     const createdIds: string[] = [];
@@ -490,18 +628,25 @@ describe('Hierarchical Pages endpoints', () => {
     expect(tooDeep.body.error.code).toBe('MAX_PAGE_DEPTH_EXCEEDED');
 
     // Self-parenting rejected
-    const selfParent = await request(app)
+    const unsafeHierarchyPatch = await request(app)
       .patch(`/api/v1/pages/${createdIds[0]}`)
       .set('Authorization', `Bearer ${memberToken}`)
       .send({ parentPageId: createdIds[0] });
+    expect(unsafeHierarchyPatch.status).toBe(400);
+    expect(unsafeHierarchyPatch.body.error.code).toBe('VALIDATION_ERROR');
+
+    const selfParent = await request(app)
+      .post(`/api/v1/pages/${createdIds[0]}/reorder`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ parentPageId: createdIds[0], orderIndex: 0 });
     expect(selfParent.status).toBe(400);
-    expect(selfParent.body.error.code).toBe('INVALID_PAGE_HIERARCHY');
+    expect(selfParent.body.error.code).toBe('PAGE_CYCLE_DETECTED');
 
     // Moving root under its own descendant rejected (cycle)
     const cycleAttempt = await request(app)
-      .patch(`/api/v1/pages/${createdIds[0]}`)
+      .post(`/api/v1/pages/${createdIds[0]}/reorder`)
       .set('Authorization', `Bearer ${memberToken}`)
-      .send({ parentPageId: createdIds[2] });
+      .send({ parentPageId: createdIds[2], orderIndex: 0 });
     expect(cycleAttempt.status).toBe(400);
     expect(cycleAttempt.body.error.code).toBe('PAGE_CYCLE_DETECTED');
   });
@@ -645,9 +790,9 @@ describe('Hierarchical Pages endpoints', () => {
     expect(extraRoot.status).toBe(201);
 
     const shiftL1 = await request(app)
-      .patch(`/api/v1/pages/${chainIds[0]}`)
+      .post(`/api/v1/pages/${chainIds[0]}/reorder`)
       .set('Authorization', `Bearer ${memberToken}`)
-      .send({ parentPageId: extraRoot.body.data.id });
+      .send({ parentPageId: extraRoot.body.data.id, orderIndex: 0 });
     expect(shiftL1.status).toBe(200);
 
     // Now L5 is at depth 6; restoring S1 (height 3) under L5 would reach depth 9 > 8,

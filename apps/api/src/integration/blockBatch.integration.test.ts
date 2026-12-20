@@ -105,6 +105,26 @@ describe('Page block batches', () => {
     }
   });
 
+  atomicTest('persists structured blocks and rejects unsafe links in a batch',async()=>{
+    const note=await setupPage();
+    const types:Block['type'][]=['toggle','table','image','file','bookmark','embed','equation','columns','page_link','toc','database_view'];
+    let previous:string|null=null;
+    const edits=types.map(type=>{
+      const edit={...insert('text',previous),type,properties:{
+        inlineMarks:[{from:0,to:4,strike:true as const,link:'https://example.com'}],
+        grid:[['test']],children:['child'],columns:[['left'],['right']]
+      }};
+      previous=edit.id;
+      return edit;
+    });
+    await submit(note.page.id,note.token,{batchId:randomUUID(),edits}).expect(200);
+    const blocks=await BlockModel.find({pageId:note.page.id}).sort({orderKey:1}).lean();
+    expect(blocks.map(b=>b.type)).toEqual(types);
+    expect(blocks[1].properties).toEqual(edits[1].properties);
+    const unsafe={...insert('unsafe'),properties:{url:'javascript:alert(1)'}};
+    await submit(note.page.id,note.token,{batchId:randomUUID(),edits:[unsafe]}).expect(400);
+  });
+
   atomicTest('saves ordered rich edits and serves concurrent retries from one durable receipt', async () => {
     const note = await setupPage();
     const original = await seedBlock(note, 'Original content', '0');

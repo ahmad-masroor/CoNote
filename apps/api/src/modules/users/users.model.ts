@@ -8,6 +8,7 @@ export interface UserDocument extends Document<Types.ObjectId> {
   fullName: string;
   avatarUrl: string | null;
   color: string;
+  mutedNotificationTypes?: string[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -39,6 +40,10 @@ const userSchema = new Schema<UserDocument>(
     color: {
       type: String,
       required: true
+    },
+    mutedNotificationTypes: {
+      type: [String],
+      default: []
     }
   },
   {

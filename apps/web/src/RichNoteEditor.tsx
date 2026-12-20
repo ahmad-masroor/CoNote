@@ -1,15 +1,26 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import type { Block, BlockOperationType, BlockType, Page, PageBlockBatchResult, ServerPermissionRevoked, UserPresence } from '@conote/contracts';
 import { baseKeymap, chainCommands, createParagraphNear, liftEmptyBlock, newlineInCode, selectAll, splitBlockAs, toggleMark } from 'prosemirror-commands';
 import { history, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
-import { Fragment, Slice, type Node as PMNode } from 'prosemirror-model';
+import { widgetViews,extras } from './NoteWidgets';
+import { Actions, Suggestions, LinkedFrom, parsePaste, mathDecorations, indent, insertAttachment, prefixes, moveBlock } from './NoteActions';
+import { type Node as PMNode } from 'prosemirror-model';
 import { EditorState, TextSelection, type Command } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import 'prosemirror-view/style/prosemirror.css';
 import { api } from './api';
+import { useToast } from './appShell';
+import CommentsPanel, { readCommentDeepLink } from './CommentsPanel';
 import type { EditorProps } from './Editor';
 import NoteFormatting from './NoteFormatting';
+import PageMenu from './PageMenu';
+import { safeWebImageUrl } from './pageDisplay';
+import { extractTakeaways, formatTakeaways } from './takeaways';
+import { readPageDisplayPreferences, writePageDisplayPreferences, type PageDisplayPreferences } from './pageDisplayPreferences';
+import PageBreadcrumbs from './PageBreadcrumbs';
+import PageProvenance from './PageProvenance';
+import VersionHistoryDialog from './VersionHistory';
 import type { SavedNoteBlock } from './noteChanges';
 import { fromNoteDocument, noteIds, noteSchema, toNoteDocument, type NoteBlock } from './noteDocument';
 import { createNoteSync, type NoteSaveState } from './noteSync';
@@ -18,7 +29,7 @@ import './richNote.css';
 const BLOCK_TYPES: [BlockType, string][] = [
   ['paragraph', 'Text'], ['heading_1', 'Heading 1'], ['heading_2', 'Heading 2'], ['heading_3', 'Heading 3'],
   ['bullet_list', 'Bulleted list'], ['numbered_list', 'Numbered list'], ['checklist', 'To-do'],
-  ['code_block', 'Code block'], ['quote', 'Quote'], ['callout', 'Callout'], ['divider', 'Divider']
+  ['code_block', 'Code block'], ['quote', 'Quote'], ['callout', 'Callout'], ['divider', 'Divider'], ...extras.map(([type,label]):[BlockType,string]=>[type,label])
 ];
 const REMOTE = 'conote:remote';
 const { nodes, marks } = noteSchema;
@@ -73,6 +84,12 @@ function turnInto(view: EditorView, type: BlockType, consumeCommand = false) {
   const source = fromNoteDocument(view.state.doc).find(row => row.id === id);
   const content = consumeCommand ? '' : source?.content ?? block.textContent;
   if (type === block.type.name && !consumeCommand) return;
+  if (consumeCommand) {
+    try {
+      const recent = (localStorage.getItem('conote-recent-types') || '').split(',');
+      localStorage.setItem('conote-recent-types',[...new Set([type,...recent])].slice(0,4).join(','));
+    } catch { /* Storage may be disabled. */ }
+  }
   const properties = { ...source?.properties };
   if (consumeCommand || type === 'divider' || type === 'code_block') delete properties.inlineMarks;
   if (type === 'checklist' && !properties.checked) properties.checked = false;
@@ -100,7 +117,27 @@ function slashQuery(view: EditorView) {
 }
 
 function slashMatches(text: string) {
-  return BLOCK_TYPES.filter(([type, label]) => `${type} ${label}`.toLowerCase().includes(text.slice(1).toLowerCase()));
+  let recent:string[]=[];
+  try { recent=(localStorage.getItem('conote-recent-types')||'').split(','); } catch { /* optional preference */ }
+  const rank = (type:string)=>recent.includes(type)?recent.indexOf(type):10;
+  return [...BLOCK_TYPES].sort(([a],[b])=>rank(a)-rank(b)).filter(([type, label]) => `${type} ${label} ${commandInfo(type).detail} ${commandInfo(type).category}`.toLowerCase().includes(text.slice(1).toLowerCase()));
+}
+
+function commandInfo(type:BlockType) {
+  const extra=extras.find(item=>item[0]===type);
+  let category='Writing';
+  if (['checklist','bullet_list','numbered_list','toggle'].includes(type)) category='Lists';
+  if (['image','file','embed','bookmark'].includes(type)) category='Media';
+  if (['table','columns','toc','divider'].includes(type)) category='Layout';
+  if (['page_link','database_view'].includes(type)) category='Workspace';
+  const descriptions = {
+    paragraph:'Plain text', heading_1:'Main heading', heading_2:'Section heading', heading_3:'Subheading',
+    bullet_list:'Unordered items', numbered_list:'Ordered steps', checklist:'Track a task',
+    code_block:'Preformatted text', quote:'Quoted passage', callout:'Emphasize a note', divider:'Horizontal rule'
+  };
+  const icon=extra?.[2]??({bullet_list:'•',numbered_list:'1.',checklist:'☐',heading_1:'H1',heading_2:'H2',heading_3:'H3',code_block:'<>',divider:'—',quote:'“',callout:'!'}[type]??'¶');
+  const detail=extra?.[3]??descriptions[type];
+  return {category,icon,detail};
 }
 
 function applySnapshot(view: EditorView, doc: PMNode, resetHistory: boolean) {
@@ -151,18 +188,36 @@ function applySnapshot(view: EditorView, doc: PMNode, resetHistory: boolean) {
   if (tr.docChanged) view.dispatch(tr);
 }
 
-function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unavailable }: EditorProps & {
+function NoteSurface({ page, rowTitle, initial, pageId, ws, user, dirty, socket, go, pageTrail, pageSiblings, unavailable, commentCount, onCommentCountChange }: EditorProps & {
   page: Page; initial: SavedNoteBlock[]; unavailable: (message: string) => void;
 }) {
   const [title, setTitle] = useState(page.title);
+  const [pageMeta, setPageMeta] = useState({ icon: page.icon, coverUrl: page.coverUrl });
+  const [displayPreferences, setDisplayPreferences] = useState<PageDisplayPreferences>(() => readPageDisplayPreferences(user.id, pageId));
+  const coverImage = safeWebImageUrl(pageMeta.coverUrl);
+  useEffect(() => {
+    const onPageUpdated = (event: { page?: Page }) => {
+      if (event.page?.id === pageId) setPageMeta({ icon: event.page.icon, coverUrl: event.page.coverUrl });
+    };
+    socket.on('server:page_updated', onPageUpdated);
+    return () => { socket.off('server:page_updated', onPageUpdated); };
+  }, [pageId, socket]);
+  useEffect(() => { if (rowTitle !== undefined) setTitle(rowTitle); }, [rowTitle]);
   const [phase, setPhase] = useState<NoteSaveState>({ phase: 'saved' });
   const [statusError, setStatusError] = useState('');
+  const [takeawaysBusy, setTakeawaysBusy] = useState(false);
   const [syncError, setSyncError] = useState('');
   const [live, setLive] = useState('Offline');
   const [people, setPeople] = useState<UserPresence[]>([]);
   const [view, setView] = useState<EditorView | null>(null);
   const [revision, redraw] = useState(0);
   const [choice, setChoice] = useState(0);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentBlockId, setCommentBlockId] = useState<string | null>(null);
+  const [deepLinkComment, setDeepLinkComment] = useState<string | null>(null);
+  const [hoverComment, setHoverComment] = useState<{ id: string; top: number; left: number } | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const notify = useToast();
   const host = useRef<HTMLDivElement>(null);
   const dismissed = useRef<string>();
   const selectedChoice = useRef(0);
@@ -183,11 +238,48 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
         ...(!readOnly.current && { 'aria-multiline': 'true', 'aria-describedby': 'note-keyboard-help' }),
         'data-empty': state.doc.childCount === 1 && state.doc.firstChild!.type === nodes.paragraph && !state.doc.firstChild!.content.size ? 'true' : 'false'
       }),
-      clipboardTextParser: text => Slice.maxOpen(Fragment.fromArray(text.replace(/\r\n?/g, '\n').split('\n')
-        .map(line => nodes.paragraph.create(null, line ? noteSchema.text(line) : null)))),
+      nodeViews: widgetViews(pageId,ws.id),
+      decorations: state=>mathDecorations(state.doc),
+      clipboardTextParser: parsePaste,
+      handleClick(_view,_pos,event) {
+        const link=(event.target as Element).closest('a');
+        if(!link || !link.getAttribute('href'))return false;
+        if(link.hash.startsWith('#/p/')){go(link.hash.slice(1));return true;}
+        if(event.ctrlKey||event.metaKey){window.open(link.href,'_blank','noopener,noreferrer');return true;}
+        return false;
+      },
+      handlePaste(editor,event) {
+        const file=event.clipboardData?.files[0];
+        if(!editor.editable||!file)return false;
+        void insertAttachment(editor,pageId,file,editor.state.selection.from,setStatusError);
+        return true;
+      },
+      handleDrop(editor,event) {
+        if(!editor.editable)return false;
+        const file=event.dataTransfer?.files[0];
+        if(file){
+          const pos=editor.posAtCoords({left:event.clientX,top:event.clientY})?.pos??editor.state.selection.from;
+          void insertAttachment(editor,pageId,file,pos,setStatusError);
+          return true;
+        }
+        const id=event.dataTransfer?.getData('application/x-conote-block');
+        const target=(event.target as HTMLElement).closest<HTMLElement>('[data-b]');
+        if(!id||!target?.dataset.b)return false;
+        const after=target.classList.contains('note-drop-end');
+        target.classList.remove('note-drop','note-drop-end');
+        moveBlock(editor,id,target.dataset.b,after);
+        return true;
+      },
       clipboardTextSerializer: slice => slice.content.textBetween(0, slice.content.size, '\n'),
       handleKeyDown(editor, event) {
         if (!editor.editable || event.isComposing || editor.composing || event.keyCode === 229) return false;
+        if(event.key==='Tab')return indent(editor,event.shiftKey?-1:1);
+        const { $from,empty }=editor.state.selection;
+        const prefix=$from.parent.textContent;
+        if(event.key===' '&&empty&&$from.parent.type===nodes.paragraph&&$from.parentOffset===prefix.length&&Object.hasOwn(prefixes,prefix)){
+          turnInto(editor,prefixes[prefix],true);
+          return true;
+        }
         const query = slashQuery(editor);
         if (!query || query.id === dismissed.current) return false;
         if (event.key === 'Escape') {
@@ -208,6 +300,18 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
         return true;
       },
       handleDOMEvents: {
+        dragover(editor,event) {
+          if(!event.dataTransfer?.types.includes('application/x-conote-block'))return false;
+          event.preventDefault();
+          editor.dom.querySelector('.note-drop')?.classList.remove('note-drop');
+          editor.dom.querySelector('.note-drop-end')?.classList.remove('note-drop-end');
+          const target=(event.target as HTMLElement).closest('[data-b]');
+          if(target){
+            const rect=target.getBoundingClientRect();
+            target.classList.add(event.clientY>rect.top+rect.height/2?'note-drop-end':'note-drop');
+          }
+          return true;
+        },
         compositionstart(editor) { if (editor.editable) dirty.current = true; return false; },
         compositionend(editor) { if (editor.editable) sync.current?.changed(); return false; },
         change(editor, event) {
@@ -227,6 +331,7 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
         if (!active || (transaction.docChanged && !remote && readOnly.current)) return;
         const before = slashQuery(engine)?.text;
         engine.updateState(engine.state.apply(transaction));
+        if(transaction.docChanged)engine.dom.dispatchEvent(new Event('note-change'));
         const after = slashQuery(engine);
         if (before !== after?.text) { selectedChoice.current = 0; setChoice(0); }
         if (!after) dismissed.current = undefined;
@@ -277,6 +382,17 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
       'server:user_joined': (event: { pageId: string; user: UserPresence }) => { if (atPage(event)) setPeople(people => [...people.filter(p => p.userId !== event.user.userId), event.user]); },
       'server:user_left': (event: { pageId: string; userId: string }) => { if (atPage(event)) setPeople(people => people.filter(p => p.userId !== event.userId)); },
       'server:block_applied': (event: { block: Block; opType: BlockOperationType }) => { if (event.block.pageId === pageId && event.block.workspaceId === ws.id) state.refresh(); },
+      'server:version_restored': (event: { pageId: string; versionNumber: number; actorId?: string }) => {
+        if (!atPage(event)) return;
+        if (event.actorId !== user.id) {
+          notify(
+            dirty.current
+              ? `A collaborator restored this page to version #${event.versionNumber}. Your unsaved draft is still here; resolve any conflict when it saves.`
+              : `A collaborator restored this page to version #${event.versionNumber}.`
+          );
+        }
+        state.refresh();
+      },
       'server:permission_revoked': (event: ServerPermissionRevoked) => {
         if (event.workspaceId !== ws.id || (event.pageId && !atPage(event as {pageId: string}))) return;
         active = false;
@@ -290,7 +406,11 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
     if (socket.connected) join();
     const warn = (event: BeforeUnloadEvent) => { if (dirty.current || engine.composing) { event.preventDefault(); event.returnValue = ''; } };
     addEventListener('beforeunload', warn);
+    // A save that failed offline is retried as soon as the connection returns.
+    const reconnected = () => sync.current?.retry();
+    addEventListener('online', reconnected);
     return () => {
+      removeEventListener('online', reconnected);
       active = false;
       state.dispose();
       sync.current = undefined;
@@ -308,10 +428,70 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
     syncCheckboxes(view);
   }, [view, ro]);
 
+  useEffect(() => {
+    const syncDeepLink = () => {
+      const link = readCommentDeepLink();
+      if (!link.blockId && !link.commentId) return;
+      if (link.commentId) setCommentsOpen(true);
+      if (link.blockId) focusBlock(link.blockId);
+      if (link.commentId) setDeepLinkComment(link.commentId);
+    };
+    syncDeepLink();
+    addEventListener('hashchange', syncDeepLink);
+    return () => removeEventListener('hashchange', syncDeepLink);
+  }, [pageId]);
+
+  function focusBlock(blockId: string) {
+    setCommentBlockId(blockId);
+    const element = host.current?.querySelector<HTMLElement>(`[data-b="${CSS.escape(blockId)}"]`);
+    if (!element) return;
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    element.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
+    element.classList.add('block-flash');
+    setTimeout(() => element.classList.remove('block-flash'), 1500);
+  }
+
+  function handleSurfaceMove(event: ReactMouseEvent<HTMLDivElement>) {
+    const target = (event.target as HTMLElement).closest?.('[data-b]') as HTMLElement | null;
+    const id = target?.dataset.b;
+    if (!id || !target || !host.current?.contains(target)) {
+      setHoverComment((current) => (current ? null : current));
+      return;
+    }
+    const rect = target.getBoundingClientRect();
+    const left = Math.max(8, rect.left - 38);
+    const top = rect.top + 2;
+    setHoverComment((current) =>
+      current && current.id === id && Math.abs(current.left - left) < 1 && Math.abs(current.top - top) < 1
+        ? current
+        : { id, left, top }
+    );
+  }
+
   async function saveTitle() {
     if (ro || !title.trim()) return;
     try { await api.patch(`/pages/${pageId}`, { title: title.trim() }); }
     catch (error) { setStatusError(error.message); }
+  }
+
+  async function createTakeaways() {
+    if (ro || phase.phase !== 'saved' || dirty.current || takeawaysBusy) return;
+    setTakeawaysBusy(true);
+    setStatusError('');
+    try {
+      const blocks = await api.get<Block[]>(`/pages/${pageId}/blocks`);
+      const items = extractTakeaways(blocks.map(block => block.content).join('\n'));
+      if (!items.length) { setStatusError('Add a few complete sentences before creating key takeaways.'); return; }
+      await api.post(`/pages/${pageId}/blocks`, { type: 'callout', content: formatTakeaways(items), properties: { calloutType: 'info' } });
+      await sync.current?.refresh();
+      notify('Key takeaways added as a callout.');
+    } catch (error) { setStatusError(error.message); }
+    finally { setTakeawaysBusy(false); }
+  }
+
+  function updateDisplayPreferences(next: PageDisplayPreferences) {
+    setDisplayPreferences(next);
+    writePageDisplayPreferences(user.id, pageId, next);
   }
 
   const activeView = view && !view.isDestroyed ? view : null;
@@ -321,17 +501,40 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
   const issue = phase.phase === 'failed' || phase.phase === 'conflict';
   return <>
     <header className="topbar">
-      <span className="crumb">{ws.name} / <b>{title}</b></span>
+      <PageBreadcrumbs workspaceName={ws.name} trail={pageTrail ?? [{ id: pageId, title }]} siblings={pageSiblings ?? [{ id: pageId, title }]} currentId={pageId} go={go} />
       <span className="saved" aria-live="polite">{phase.phase === 'saved' ? 'All block changes saved' : phase.phase === 'saving' ? 'Saving note...' : 'Unsaved block changes'}</span>
       <span className="presence"><span className={live === 'Live' ? 'live' : 'off'}>{live}</span>
         {people.map(person => <span key={person.userId} className="av" style={{ borderColor: person.color }} role="img" aria-label={person.name + (person.userId === user.id ? ' (you)' : '')} title={person.name}>{person.name[0]}</span>)}
       </span>
+      <PageMenu pageId={pageId} pageTitle={title} pageIcon={pageMeta.icon} pageCoverUrl={pageMeta.coverUrl}
+        onPageMetadataChange={metadata => setPageMeta({ icon: metadata.icon ?? null, coverUrl: metadata.coverUrl ?? null })}
+        displayPreferences={displayPreferences} onDisplayPreferencesChange={updateDisplayPreferences}
+        workspace={ws} user={user} socket={socket} go={go} canWrite={!ro} />
+      <button type="button" className="btn ghost" onClick={() => setHistoryOpen(true)}>History</button>
+      {!ro && <button type="button" className="btn ghost" disabled={takeawaysBusy || phase.phase !== 'saved'} onClick={() => void createTakeaways()}>{takeawaysBusy ? 'Creating takeaways…' : 'Key takeaways'}</button>}
+      <button type="button" className="btn ghost comment-toggle" aria-expanded={commentsOpen} aria-controls="comments-panel"
+        onClick={() => setCommentsOpen(open => !open)}>
+        {commentsOpen ? 'Hide comments' : 'Comments'}
+        {!!commentCount && <span className="count-badge">{commentCount}</span>}
+      </button>
       {!ro && <button className="btn ghost" disabled={phase.phase !== 'saved'} onClick={() => {
         if (!dirty.current) void api.del(`/pages/${pageId}`).then(() => go('/')).catch(error => setStatusError(error.message));
       }}>Move to trash</button>}
     </header>
-    <article className="doc rich-note">
-      <input className="title" value={title} readOnly={ro} aria-label="Page title" onChange={event => setTitle(event.target.value)} onBlur={saveTitle} />
+    <VersionHistoryDialog
+      pageId={pageId}
+      open={historyOpen}
+      canWrite={!ro}
+      socket={socket}
+      onClose={() => setHistoryOpen(false)}
+      onRestored={() => sync.current?.refresh()}
+    />
+    <div className={`editor-with-panel${commentsOpen ? ' comments-open' : ''}`}>
+      <div className="editor-main">
+    <article className={`doc rich-note${displayPreferences.fullWidth ? ' page-full-width' : ''}${displayPreferences.font === 'serif' ? ' page-font-serif' : ''}`}>
+      {coverImage && <img className="page-cover" src={coverImage} alt="" loading="lazy" />}
+      {rowTitle === undefined && <div className="page-title-row">{pageMeta.icon && <span className="page-icon" aria-hidden="true">{pageMeta.icon}</span>}<input className="title" value={title} readOnly={ro} aria-label="Page title" onChange={event => setTitle(event.target.value)} onBlur={saveTitle} /></div>}
+      <PageProvenance pageId={pageId} socket={socket} />
       {statusError && <p className="err" role="alert">{statusError}</p>}
       {syncError && <div className="save-issue"><p role="alert">Could not refresh this note. {syncError}</p><button className="btn ghost" onClick={() => sync.current?.refresh()}>Retry refresh</button></div>}
       {issue && <div className="save-issue">
@@ -346,6 +549,7 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
       </div>}
       {phase.phase === 'resolving' && <p role="status" className="dim">Checking the saved version...</p>}
       {!ro && <div className="note-tools">
+        {activeView&&<Actions view={activeView} pageId={pageId} comment={id=>{setCommentBlockId(id);setCommentsOpen(true);focusBlock(id)}}/>}
         <NoteFormatting view={activeView} revision={revision} />
         <label className="note-block-type">Block type <select value={current?.type.name ?? 'paragraph'} disabled={!current || activeView?.composing}
           onChange={event => { if (activeView) turnInto(activeView, event.target.value as BlockType); }}>
@@ -353,10 +557,14 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
         </select></label>
       </div>}
       {!ro && <p className="sr-only" id="note-keyboard-help">Use Shift+Enter for a line break and Control or Command+Enter to add a block. Use Shift+F10 to open formatting.</p>}
-      <div className="note-surface" ref={host} />
+      <div className="note-surface-frame" onMouseMove={handleSurfaceMove} onMouseLeave={e=>{if(!(e.relatedTarget instanceof Element && e.relatedTarget.closest(".note-handle,.comment-hover-button")))setHoverComment(null)}}>
+        <div className="note-surface" ref={host} />
+      </div>
+      {activeView&&!ro&&<Suggestions view={activeView} workspaceId={ws.id}/>}
       {suggested && (suggested.length ? <div className="note-block-suggestions" role="group" aria-label="Block suggestions">{suggested.map(([type, label], index) => (
         <button className={index === choice ? 'on' : undefined} key={type} type="button" onMouseDown={event => event.preventDefault()}
-          onClick={() => { if (activeView && slashQuery(activeView)?.text === query.text) turnInto(activeView, type, true); }}>{label}</button>
+          onClick={() => { if (activeView && slashQuery(activeView)?.text === query.text) turnInto(activeView, type, true); }}>{commandInfo(type).icon} {label}
+            <small>{commandInfo(type).category} · {commandInfo(type).detail}</small></button>
       ))}</div> : <p className="dim" role="status">No block types match.</p>)}
       {!ro && activeView && <button type="button" className="btn ghost note-add" onClick={() => {
         const { state } = activeView;
@@ -366,7 +574,50 @@ function NoteSurface({ page, initial, pageId, ws, user, dirty, socket, go, unava
         }
         activeView.focus();
       }}>Add block</button>}
+      <LinkedFrom pageId={pageId}/>
     </article>
+      </div>
+      {commentsOpen && (
+        <CommentsPanel
+          pageId={pageId}
+          workspace={ws}
+          user={user}
+          socket={socket}
+          canWrite={!ro}
+          activeBlockId={commentBlockId}
+          onActiveBlockChange={setCommentBlockId}
+          onClose={() => setCommentsOpen(false)}
+          onFocusBlock={focusBlock}
+          initialCommentId={deepLinkComment}
+          onMetaChange={(meta) => onCommentCountChange?.(pageId, meta.unresolvedThreads)}
+        />
+      )}
+    </div>
+    {hoverComment&&!ro&&activeView&&<button type="button" className="note-handle" draggable
+      aria-label="Drag block or use Actions to move it" style={{left:Math.max(2,hoverComment.left-27),top:hoverComment.top}}
+      onDragStart={e=>e.dataTransfer.setData('application/x-conote-block',hoverComment.id)}
+      onDragEnd={()=>activeView.dom.querySelector('.note-drop,.note-drop-end')?.classList.remove('note-drop','note-drop-end')}
+      onClick={()=>{activeView.state.doc.forEach((node,pos)=>{
+        if(node.attrs.id===hoverComment.id)activeView.dispatch(activeView.state.tr.setSelection(TextSelection.near(activeView.state.doc.resolve(pos+1))));
+      });focusBlock(hoverComment.id);document.querySelector<HTMLDetailsElement>('.note-actions')?.setAttribute('open','')}}>⠿</button>}
+    {hoverComment && (
+      <button
+        type="button"
+        className="comment-hover-button"
+        style={{ left: hoverComment.left, top: hoverComment.top }}
+        aria-label="Open comments for this block"
+        title="Comment on this block"
+        onClick={() => {
+          setCommentBlockId(hoverComment.id);
+          setCommentsOpen(true);
+          focusBlock(hoverComment.id);
+        }}
+      >
+        <svg className="ui-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+          <path d="M5 5h14v10h-8l-4 4v-4H5z" />
+        </svg>
+      </button>
+    )}
   </>;
 }
 

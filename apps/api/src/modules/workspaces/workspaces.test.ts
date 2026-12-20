@@ -596,6 +596,56 @@ describe('Workspaces & RBAC endpoints', () => {
     expect(transfer.body.data.role).toBe('owner');
   });
 
+  it('rate-limits invite-by-email requests including USER_NOT_FOUND errors', async () => {
+    const express = (await import('express')).default;
+    const { errorHandler } = await import('../../middleware/errorHandler.js');
+    const { createWorkspacesRouter } = await import('./workspaces.router.js');
+
+    const now = new Date();
+    const workspaceId = new Types.ObjectId();
+    stores.workspaces.push({
+      _id: workspaceId,
+      name: 'Rate Limited Workspace',
+      slug: 'rate-limited-workspace',
+      ownerId,
+      isArchived: false,
+      createdAt: now,
+      updatedAt: now
+    });
+    stores.memberships.push({
+      _id: new Types.ObjectId(),
+      workspaceId,
+      userId: ownerId,
+      role: 'owner',
+      createdAt: now,
+      updatedAt: now
+    });
+
+    const limitedApp = express();
+    limitedApp.use(express.json());
+    limitedApp.use(
+      '/api/v1/workspaces',
+      createWorkspacesRouter({ inviteMax: 2, inviteWindowMs: 60_000 })
+    );
+    limitedApp.use(errorHandler);
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const res = await request(limitedApp)
+        .post(`/api/v1/workspaces/${String(workspaceId)}/members`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ email: `missing${attempt}@example.com`, role: 'member' });
+      expect(res.status).toBe(404);
+      expect(res.body.error.code).toBe('USER_NOT_FOUND');
+    }
+
+    const blocked = await request(limitedApp)
+      .post(`/api/v1/workspaces/${String(workspaceId)}/members`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ email: 'missing-final@example.com', role: 'member' });
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
+  });
+
   it('executes requireAuth exactly once on /workspaces and /workspaces/:id routes', async () => {
     const ws = await request(app)
       .post('/api/v1/workspaces')

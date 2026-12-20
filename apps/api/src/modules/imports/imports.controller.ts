@@ -6,7 +6,8 @@ import {
   ImportAiChatWrapperRequestSchema,
   ImportMarkdownJsonRequestSchema
 } from '@conote/contracts';
-import { importAiChatIntoPage, importMarkdownIntoPage } from './imports.service.js';
+import { getImportTranscript, importAiChatIntoPage, importMarkdownIntoPage, listPageImportRecords, previewAiChatImport } from './imports.service.js';
+import type { ListPageImportsQuery } from '@conote/contracts';
 import { assertSafeObjectStructure, safeJsonParse } from './parsers/sanitize.js';
 
 interface ExtractedMultipartFile {
@@ -110,6 +111,13 @@ export async function importMarkdownHandler(
   }
 }
 
+export async function listPageImportsHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const result = await listPageImportRecords(req.params.id, req.user!.id, req.query as unknown as ListPageImportsQuery);
+    res.status(200).json({ success: true, data: result.items, meta: result.pagination });
+  } catch (error) { next(error); }
+}
+
 export async function importAiChatHandler(
   req: Request,
   res: Response,
@@ -120,6 +128,7 @@ export async function importAiChatHandler(
     let payload: unknown = req.body;
     let sourceTypeRaw: unknown;
     let fileName: string | undefined;
+    let selectedTurns: number[] | undefined;
 
     if (Buffer.isBuffer(req.body)) {
       if (contentType.includes('multipart/form-data')) {
@@ -145,6 +154,7 @@ export async function importAiChatHandler(
         payload = wrapped.data;
         sourceTypeRaw = wrapped.sourceType;
         fileName = wrapped.fileName;
+        selectedTurns = wrapped.selectedTurns;
       }
     }
 
@@ -153,7 +163,8 @@ export async function importAiChatHandler(
 
     const result = await importAiChatIntoPage(req.params.id, req.user!.id, payload, {
       sourceType,
-      fileName
+      fileName,
+      selectedTurns
     });
     res.status(201).json({
       success: true,
@@ -162,4 +173,20 @@ export async function importAiChatHandler(
   } catch (error) {
     next(error);
   }
+}
+
+export async function previewAiChatHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const wrapped = ImportAiChatWrapperRequestSchema.parse(req.body);
+    assertSafeObjectStructure(wrapped.data);
+    const data = await previewAiChatImport(req.params.id, req.user!.id, wrapped.data, wrapped.sourceType);
+    res.status(200).json({ success: true, data });
+  } catch (error) { next(error); }
+}
+
+export async function importTranscriptHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const data = await getImportTranscript(req.params.id, req.params.recordId, req.user!.id);
+    res.status(200).json({ success: true, data });
+  } catch (error) { next(error); }
 }

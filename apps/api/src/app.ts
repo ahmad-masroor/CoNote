@@ -6,7 +6,12 @@ import morgan from 'morgan';
 import { config, parseAllowedOrigins } from './config/index.js';
 import { authRouter } from './modules/auth/auth.router.js';
 import { blocksRouter, pageBlocksRouter } from './modules/blocks/blocks.router.js';
-import { blockCommentsRouter, commentsRouter } from './modules/comments/comments.router.js';
+import {
+  blockCommentsRouter,
+  commentsRouter,
+  pageCommentsRouter,
+  workspaceCommentsRouter
+} from './modules/comments/comments.router.js';
 import { databasesRouter, workspaceDatabasesRouter } from './modules/databases/databases.router.js';
 import { healthRouter, readinessHandler } from './modules/health/health.router.js';
 import { pageExportsRouter } from './modules/exports/exports.router.js';
@@ -17,12 +22,15 @@ import { pagesRouter, workspacePagesRouter } from './modules/pages/pages.router.
 import { workspaceSearchRouter } from './modules/search/search.router.js';
 import { pageShareLinksRouter, shareLinksRouter } from './modules/sharing/sharing.router.js';
 import { usersRouter } from './modules/users/users.router.js';
+import { pageTrashRouter, workspaceTrashRouter } from './modules/trash/trash.router.js';
 import { pageVersionsRouter, versionsRouter } from './modules/versions/versions.router.js';
+import { invitesRouter, workspaceExtrasRouter } from './modules/workspaces/workspaceExtras.router.js';
 import { workspacesRouter } from './modules/workspaces/workspaces.router.js';
+import { pageYjsRouter } from './modules/realtime/yjs.router.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { notFoundHandler } from './middleware/notFound.js';
 
-const IMPORT_ROUTE_PATTERN = /^\/api\/v1\/pages\/[^/]+\/import-(?:ai-chat|markdown)\/?$/;
+const IMPORT_ROUTE_PATTERN = /^\/api\/v1\/pages\/[^/]+\/import-(?:ai-chat(?:\/preview)?|markdown)\/?$/;
 
 export function createApp(): Application {
   const app = express();
@@ -86,9 +94,16 @@ export function createApp(): Application {
   apiV1Router.use('/workspaces', workspacePagesRouter);
   apiV1Router.use('/workspaces', workspaceDatabasesRouter);
   apiV1Router.use('/workspaces', workspaceSearchRouter);
+  apiV1Router.use('/workspaces', workspaceCommentsRouter);
+  apiV1Router.use('/workspaces', workspaceTrashRouter);
+  apiV1Router.use('/workspaces', workspaceExtrasRouter);
   apiV1Router.use('/workspaces', workspacesRouter);
+  apiV1Router.use('/invites', invitesRouter);
   // Mount per-route-auth page subrouters before pagesRouter so requireAuth runs once per /pages* request.
+  apiV1Router.use('/pages', pageTrashRouter);
+  apiV1Router.use('/pages', pageYjsRouter);
   apiV1Router.use('/pages', pageBlocksRouter);
+  apiV1Router.use('/pages', pageCommentsRouter);
   apiV1Router.use('/pages', pageShareLinksRouter);
   apiV1Router.use('/pages', pageVersionsRouter);
   apiV1Router.use('/pages', pageImportsRouter);

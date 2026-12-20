@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { config } from '../config/index.js';
 import { createRealtimeGateway, type RealtimeGateway } from '../modules/realtime/socket.server.js';
 import { VersionSnapshotModel } from '../modules/versions/versions.model.js';
+import { prunePageSnapshots } from '../modules/versions/versions.service.js';
 import {
   clearTestDatabase,
   connectTestDatabase,
@@ -186,7 +187,10 @@ describe('Real-MongoDB Stage 5 End-to-End Integration Suite', () => {
     const commentRes = await request(app)
       .post(`/api/v1/blocks/${blockId}/comments`)
       .set('Authorization', `Bearer ${owner.token}`)
-      .send({ content: 'Hey @Member Beta please double check this.' });
+      .send({
+        content: 'Hey @Member Beta please double check this.',
+        mentions: [member.user.id]
+      });
     expect(commentRes.status).toBe(201);
     const commentId = commentRes.body.data.id as string;
 
@@ -239,6 +243,288 @@ describe('Real-MongoDB Stage 5 End-to-End Integration Suite', () => {
       .delete(`/api/v1/comments/${commentId}`)
       .set('Authorization', `Bearer ${owner.token}`);
     expect(delComment.status).toBe(200);
+  });
+
+  it('threads replies one level deep, dedupes notifications, validates structured mentions, and exposes page counts', async () => {
+    const { owner, member, guest, workspaceId, pageId } = await setupWorkspaceFixture();
+    const outsider = await registerUser('s5.comment-outsider@example.com', 'Outsider Comment');
+
+    const blockRes = await request(app)
+      .post(`/api/v1/pages/${pageId}/blocks`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ type: 'paragraph', content: 'Thread target block' });
+    const blockId = blockRes.body.data.id as string;
+
+    // Invalid mention IDs and non-member users are rejected.
+    const outsiderMention = await request(app)
+      .post(`/api/v1/blocks/${blockId}/comments`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ content: 'Nope', mentions: [outsider.user.id] });
+    expect(outsiderMention.status).toBe(400);
+    expect(outsiderMention.body.error.code).toBe('INVALID_MENTIONS');
+
+    // Non-members cannot read page comments or workspace unresolved counts.
+    const outsiderPageComments = await request(app)
+      .get(`/api/v1/pages/${pageId}/comments`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    expect(outsiderPageComments.status).toBe(403);
+    const outsiderCommentCounts = await request(app)
+      .get(`/api/v1/workspaces/${workspaceId}/comments/unresolved-counts`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    expect(outsiderCommentCounts.status).toBe(403);
+
+    const malformedMention = await request(app)
+      .post(`/api/v1/blocks/${blockId}/comments`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ content: 'Nope', mentions: ['not-an-object-id'] });
+    expect(malformedMention.status).toBe(400);
+
+    // Guest still cannot comment or reply.
+    const guestReply = await request(app)
+      .post(`/api/v1/blocks/${blockId}/comments`)
+      .set('Authorization', `Bearer ${guest.token}`)
+      .send({ content: 'Guest reply' });
+    expect(guestReply.status).toBe(403);
+
+    // Root comment mentions member; owner is the block author so no self-notification.
+    const rootRes = await request(app)
+      .post(`/api/v1/blocks/${blockId}/comments`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ content: 'Thread root', mentions: [member.user.id] });
+    expect(rootRes.status).toBe(201);
+    const rootId = rootRes.body.data.id as string;
+    expect(rootRes.body.data.parentId).toBeNull();
+    expect(rootRes.body.data.mentions).toEqual([member.user.id]);
+
+    // Member replies to root -> root author/block author gets exactly one notification.
+    const reply1Res = await request(app)
+      .post(`/api/v1/blocks/${blockId}/comments`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .send({ content: 'First reply', parentId: rootId });
+    expect(reply1Res.status).toBe(201);
+    const reply1Id = reply1Res.body.data.id as string;
+    expect(reply1Res.body.data.parentId).toBe(rootId);
+
+    const ownerNotificationsAfterReply1 = await request(app)
+      .get('/api/v1/notifications?unreadOnly=true')
+      .set('Authorization', `Bearer ${owner.token}`);
+    const ownerCommentNotifications = ownerNotificationsAfterReply1.body.data.filter(
+      (n: { type: string }) => n.type === 'comment'
+    );
+    expect(ownerCommentNotifications).toHaveLength(1);
+    expect(ownerCommentNotifications[0].blockId).toBe(blockId);
+    expect(ownerCommentNotifications[0].commentId).toBe(reply1Id);
+
+    // Owner replies to the reply: it attaches to the thread root and notifies member.
+    const reply2Res = await request(app)
+      .post(`/api/v1/blocks/${blockId}/comments`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ content: 'Reply to reply', parentId: reply1Id });
+    expect(reply2Res.status).toBe(201);
+    expect(reply2Res.body.data.parentId).toBe(rootId);
+
+    // Member mentions owner in a reply: owner gets a mention, not a duplicate comment notification.
+    const reply3Res = await request(app)
+      .post(`/api/v1/blocks/${blockId}/comments`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .send({ content: 'Mentioning owner', parentId: rootId, mentions: [owner.user.id] });
+    expect(reply3Res.status).toBe(201);
+
+    const ownerNotificationsAfterReply3 = await request(app)
+      .get('/api/v1/notifications?unreadOnly=true')
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(
+      ownerNotificationsAfterReply3.body.data.filter((n: { type: string }) => n.type === 'mention')
+    ).toHaveLength(1);
+    expect(
+      ownerNotificationsAfterReply3.body.data.filter((n: { type: string }) => n.type === 'comment')
+    ).toHaveLength(1);
+
+    // Page comments endpoint returns all threads and unresolved counts.
+    const pageComments = await request(app)
+      .get(`/api/v1/pages/${pageId}/comments`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(pageComments.status).toBe(200);
+    expect(pageComments.body.data).toHaveLength(4);
+    expect(pageComments.body.meta).toEqual({ unresolvedThreads: 1, total: 4 });
+
+    const workspaceCounts = await request(app)
+      .get(`/api/v1/workspaces/${workspaceId}/comments/unresolved-counts`)
+      .set('Authorization', `Bearer ${member.token}`);
+    expect(workspaceCounts.status).toBe(200);
+    expect(workspaceCounts.body.data).toEqual({ [pageId]: 1 });
+
+    // Resolving the root hides the thread when includeResolved=false.
+    const resolveRoot = await request(app)
+      .patch(`/api/v1/comments/${rootId}`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .send({ isResolved: true });
+    expect(resolveRoot.status).toBe(200);
+
+    const unresolvedOnly = await request(app)
+      .get(`/api/v1/pages/${pageId}/comments?includeResolved=false`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(unresolvedOnly.status).toBe(200);
+    expect(unresolvedOnly.body.data).toHaveLength(0);
+    expect(unresolvedOnly.body.meta).toEqual({ unresolvedThreads: 0, total: 4 });
+
+    // Deleting the root removes its replies as one thread.
+    const deleteRoot = await request(app)
+      .delete(`/api/v1/comments/${rootId}`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(deleteRoot.status).toBe(200);
+
+    const afterDelete = await request(app)
+      .get(`/api/v1/pages/${pageId}/comments`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(afterDelete.status).toBe(200);
+    expect(afterDelete.body.data).toHaveLength(0);
+    expect(afterDelete.body.meta).toEqual({ unresolvedThreads: 0, total: 0 });
+  });
+
+  it('issues Yjs tickets only to workspace members with live page access', async () => {
+    const { owner, guest, workspaceId, pageId } = await setupWorkspaceFixture();
+    const outsider = await registerUser('s5.yjs-outsider@example.com', 'Outsider Yjs');
+
+    const unauthenticated = await request(app).post(`/api/v1/pages/${pageId}/yjs-ticket`);
+    expect(unauthenticated.status).toBe(401);
+
+    const invalidPage = await request(app)
+      .post('/api/v1/pages/not-a-page-id/yjs-ticket')
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(invalidPage.status).toBe(400);
+
+    const outsiderTicket = await request(app)
+      .post(`/api/v1/pages/${pageId}/yjs-ticket`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    expect(outsiderTicket.status).toBe(403);
+
+    const ownerTicket = await request(app)
+      .post(`/api/v1/pages/${pageId}/yjs-ticket`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(ownerTicket.status).toBe(201);
+    expect(ownerTicket.body.data.ticket.length).toBeGreaterThan(16);
+    expect(new Date(ownerTicket.body.data.expiresAt).getTime()).toBeGreaterThan(Date.now());
+
+    const guestTicket = await request(app)
+      .post(`/api/v1/pages/${pageId}/yjs-ticket`)
+      .set('Authorization', `Bearer ${guest.token}`);
+    expect(guestTicket.status).toBe(201);
+
+    const outsiderPageAccess = await request(app)
+      .get(`/api/v1/pages/${pageId}`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    expect(outsiderPageAccess.status).toBe(403);
+
+    await request(app)
+      .delete(`/api/v1/pages/${pageId}`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    const deletedPageTicket = await request(app)
+      .post(`/api/v1/pages/${pageId}/yjs-ticket`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(deletedPageTicket.status).toBe(404);
+    expect(workspaceId).toBeTruthy();
+  });
+
+  it('caps pre-restore snapshots at 10 and rejects manual/named versions beyond 100', async () => {
+    const { owner, workspaceId, pageId } = await setupWorkspaceFixture();
+    const workspaceObjectId = new Types.ObjectId(workspaceId);
+    const pageObjectId = new Types.ObjectId(pageId);
+    const ownerObjectId = new Types.ObjectId(owner.user.id);
+    const baseTime = Date.UTC(2026, 0, 1, 12, 0, 0);
+
+    const preRestoreDocs = Array.from({ length: 12 }, (_, index) => ({
+      _id: new Types.ObjectId(),
+      pageId: pageObjectId,
+      workspaceId: workspaceObjectId,
+      versionNumber: index + 1,
+      title: null,
+      blocksData: [],
+      isAutomatic: false,
+      isPreRestore: true,
+      createdBy: ownerObjectId,
+      createdAt: new Date(baseTime + index * 1000)
+    }));
+    await VersionSnapshotModel.collection.insertMany(preRestoreDocs);
+
+    const firstPrune = await prunePageSnapshots(pageId);
+    expect(firstPrune.deletedCount).toBe(2);
+    const remainingPreRestore = await VersionSnapshotModel.find({
+      pageId,
+      isPreRestore: true
+    })
+      .select('versionNumber')
+      .lean()
+      .exec();
+    expect(
+      remainingPreRestore.map((snapshot) => snapshot.versionNumber).sort((a, b) => a - b)
+    ).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect((await prunePageSnapshots(pageId)).deletedCount).toBe(0);
+
+    const manualDocs = Array.from({ length: 99 }, (_, index) => ({
+      _id: new Types.ObjectId(),
+      pageId: pageObjectId,
+      workspaceId: workspaceObjectId,
+      versionNumber: 100 + index,
+      title: null,
+      blocksData: [],
+      isAutomatic: false,
+      isPreRestore: false,
+      createdBy: ownerObjectId,
+      createdAt: new Date(baseTime + index * 1000)
+    }));
+    const autoDoc = {
+      _id: new Types.ObjectId(),
+      pageId: pageObjectId,
+      workspaceId: workspaceObjectId,
+      versionNumber: 200,
+      title: null,
+      blocksData: [],
+      isAutomatic: true,
+      isPreRestore: false,
+      createdBy: ownerObjectId,
+      createdAt: new Date(baseTime)
+    };
+    await VersionSnapshotModel.collection.insertMany([...manualDocs, autoDoc]);
+
+    // 99 manual versions exist; the 100th manual snapshot is allowed.
+    const createOk = await request(app)
+      .post(`/api/v1/pages/${pageId}/versions`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ title: 'Manual 100' });
+    expect(createOk.status).toBe(201);
+    expect(createOk.body.data.versionNumber).toBe(201);
+
+    const createBlocked = await request(app)
+      .post(`/api/v1/pages/${pageId}/versions`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ title: 'Manual 101' });
+    expect(createBlocked.status).toBe(409);
+    expect(createBlocked.body.error.code).toBe('VERSION_LIMIT_REACHED');
+
+    // Naming an unnamed automatic snapshot would also push the count to 101.
+    const renameBlocked = await request(app)
+      .patch(`/api/v1/versions/${String(autoDoc._id)}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ title: 'Named auto' });
+    expect(renameBlocked.status).toBe(409);
+    expect(renameBlocked.body.error.code).toBe('VERSION_LIMIT_REACHED');
+
+    // Free one manual slot: naming the automatic snapshot is now allowed.
+    await VersionSnapshotModel.collection.deleteOne({ _id: manualDocs[0]._id });
+    const renameOk = await request(app)
+      .patch(`/api/v1/versions/${String(autoDoc._id)}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ title: 'Named auto' });
+    expect(renameOk.status).toBe(200);
+    expect(renameOk.body.data.title).toBe('Named auto');
+
+    const createBlockedAgain = await request(app)
+      .post(`/api/v1/pages/${pageId}/versions`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ title: 'Manual 101' });
+    expect(createBlockedAgain.status).toBe(409);
+    expect(createBlockedAgain.body.error.code).toBe('VERSION_LIMIT_REACHED');
   });
 
   it('manages public and private share links, expiration, and revocation', async () => {
@@ -305,7 +591,7 @@ describe('Real-MongoDB Stage 5 End-to-End Integration Suite', () => {
   });
 
   it('creates version snapshots, restores blocks atomically, broadcasts via socket, and supports workspace search', async () => {
-    const { owner, member, workspaceId, pageId } = await setupWorkspaceFixture();
+    const { owner, member, guest, workspaceId, pageId } = await setupWorkspaceFixture();
 
     const b1Res = await request(app)
       .post(`/api/v1/pages/${pageId}/blocks`)
@@ -359,20 +645,128 @@ describe('Real-MongoDB Stage 5 End-to-End Integration Suite', () => {
     expect(restoreRes.body.data.blocks[0].content).toBe('Snapshot baseline content alpha');
     expect((await restoredEventPromise).versionNumber).toBe(2);
 
-    // Version list & detail endpoints work (1 manual + 1 debounced auto-snapshot).
+    // Version list & detail endpoints work: restore saved a pre-restore snapshot,
+    // plus the manual snapshot and the original debounced auto-snapshot.
     const listVersions = await request(app)
       .get(`/api/v1/pages/${pageId}/versions`)
       .set('Authorization', `Bearer ${member.token}`);
     expect(listVersions.status).toBe(200);
-    expect(listVersions.body.data).toHaveLength(2);
+    expect(listVersions.body.data).toHaveLength(3);
+    expect(listVersions.body.data[0].isPreRestore).toBe(true);
     expect(listVersions.body.data[0].isAutomatic).toBe(false);
-    expect(listVersions.body.data[1].isAutomatic).toBe(true);
+    expect(listVersions.body.data[1].title).toBe('Baseline v1');
+    expect(listVersions.body.data[1].isAutomatic).toBe(false);
+    expect(listVersions.body.data[1].author?.id).toBe(owner.user.id);
+    expect(listVersions.body.data[2].isAutomatic).toBe(true);
+
+    // Rename a version: member allowed, guest forbidden.
+    const guestRename = await request(app)
+      .patch(`/api/v1/versions/${versionId}`)
+      .set('Authorization', `Bearer ${guest.token}`)
+      .send({ title: 'Guest rename' });
+    expect(guestRename.status).toBe(403);
+
+    const memberRename = await request(app)
+      .patch(`/api/v1/versions/${versionId}`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .send({ title: 'Renamed Baseline' });
+    expect(memberRename.status).toBe(200);
+    expect(memberRename.body.data.title).toBe('Renamed Baseline');
 
     const getVersion = await request(app)
       .get(`/api/v1/versions/${versionId}`)
       .set('Authorization', `Bearer ${member.token}`);
     expect(getVersion.status).toBe(200);
     expect(getVersion.body.data.blocksData).toHaveLength(1);
+    expect(getVersion.body.data.title).toBe('Renamed Baseline');
+  });
+
+  it('prunes old automatic snapshots boundedly and idempotently while keeping named and pre-restore snapshots', async () => {
+    const { owner, workspaceId, pageId } = await setupWorkspaceFixture();
+
+    const workspaceObjectId = new Types.ObjectId(workspaceId);
+    const pageObjectId = new Types.ObjectId(pageId);
+    const ownerObjectId = new Types.ObjectId(owner.user.id);
+    const baseTime = Date.UTC(2026, 0, 1, 12, 0, 0);
+
+    type InsertedSnapshot = {
+      _id: Types.ObjectId;
+      pageId: Types.ObjectId;
+      workspaceId: Types.ObjectId;
+      versionNumber: number;
+      title: string | null;
+      blocksData: unknown[];
+      isAutomatic: boolean;
+      isPreRestore: boolean;
+      createdBy: Types.ObjectId;
+      createdAt: Date;
+    };
+    const docs: InsertedSnapshot[] = Array.from({ length: 60 }, (_, index) => {
+      const versionNumber = index + 1;
+      return {
+        _id: new Types.ObjectId(),
+        pageId: pageObjectId,
+        workspaceId: workspaceObjectId,
+        versionNumber,
+        title: null,
+        blocksData: [],
+        isAutomatic: true,
+        isPreRestore: false,
+        createdBy: ownerObjectId,
+        createdAt: new Date(baseTime + versionNumber * 24 * 60 * 60 * 1000)
+      };
+    });
+    docs.push(
+      {
+        _id: new Types.ObjectId(),
+        pageId: pageObjectId,
+        workspaceId: workspaceObjectId,
+        versionNumber: 61,
+        title: 'Keep named auto',
+        blocksData: [],
+        isAutomatic: true,
+        isPreRestore: false,
+        createdBy: ownerObjectId,
+        createdAt: new Date(baseTime + 61 * 24 * 60 * 60 * 1000)
+      },
+      {
+        _id: new Types.ObjectId(),
+        pageId: pageObjectId,
+        workspaceId: workspaceObjectId,
+        versionNumber: 62,
+        title: null,
+        blocksData: [],
+        isAutomatic: false,
+        isPreRestore: true,
+        createdBy: ownerObjectId,
+        createdAt: new Date(baseTime + 62 * 24 * 60 * 60 * 1000)
+      }
+    );
+    await VersionSnapshotModel.collection.insertMany(docs);
+
+    // A manual snapshot triggers pruning.
+    const manualRes = await request(app)
+      .post(`/api/v1/pages/${pageId}/versions`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ title: 'After prune trigger' });
+    expect(manualRes.status).toBe(201);
+    expect(manualRes.body.data.versionNumber).toBe(63);
+
+    const remaining = await VersionSnapshotModel.find({ pageId }).select('versionNumber title').lean().exec();
+    const numbers = remaining.map((snapshot) => snapshot.versionNumber).sort((a, b) => a - b);
+    expect(numbers).toHaveLength(53);
+    expect(numbers).toContain(11);
+    expect(numbers).toContain(60);
+    expect(numbers).toContain(61);
+    expect(numbers).toContain(62);
+    expect(numbers).toContain(63);
+    expect(numbers).not.toContain(1);
+    expect(numbers).not.toContain(10);
+
+    const secondPrune = await prunePageSnapshots(pageId);
+    expect(secondPrune.deletedCount).toBe(0);
+    const afterSecond = await VersionSnapshotModel.find({ pageId }).lean().exec();
+    expect(afterSecond).toHaveLength(53);
   });
 
   it('throttles automatic snapshots to once per 10 minutes and exports sanitized Markdown/JSON round-trip', async () => {
@@ -575,6 +969,34 @@ describe('Real-MongoDB Stage 5 End-to-End Integration Suite', () => {
     expect(claudeRes.status).toBe(201);
     expect(claudeRes.body.data.importRecord.sourceType).toBe('claude');
     expect(claudeRes.body.data.blocksCreated).toBe(2);
+
+    const importPageOne = await request(app)
+      .get(`/api/v1/pages/${pageId}/import-records?page=1&limit=1`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(importPageOne.status).toBe(200);
+    expect(importPageOne.body.data).toHaveLength(1);
+    expect(importPageOne.body.data[0]).toMatchObject({ sourceType: 'claude', originalFileName: 'claude-export.json' });
+    expect(importPageOne.body.meta).toMatchObject({ page: 1, limit: 1, total: 2, hasMore: true });
+
+    const importPageTwo = await request(app)
+      .get(`/api/v1/pages/${pageId}/import-records?page=2&limit=1`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(importPageTwo.body.data[0]).toMatchObject({ sourceType: 'markdown' });
+
+    const guestCanReadProvenance = await request(app)
+      .get(`/api/v1/pages/${pageId}/import-records`)
+      .set('Authorization', `Bearer ${guest.token}`);
+    expect(guestCanReadProvenance.status).toBe(200);
+    const outsider = await registerUser('s5.import-outsider@example.com', 'Import Outsider');
+    const outsiderCannotReadProvenance = await request(app)
+      .get(`/api/v1/pages/${pageId}/import-records`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    expect(outsiderCannotReadProvenance.status).toBe(403);
+
+    const invalidImportPage = await request(app)
+      .get(`/api/v1/pages/${pageId}/import-records?limit=101`)
+      .set('Authorization', `Bearer ${owner.token}`);
+    expect(invalidImportPage.status).toBe(400);
 
     // 4) Guest cannot import (403); archived workspace rejects imports (400 WORKSPACE_ARCHIVED).
     const guestImport = await request(app)

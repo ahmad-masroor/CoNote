@@ -27,6 +27,7 @@ interface StoredSnapshot {
   title: string | null;
   blocksData: unknown[];
   isAutomatic: boolean;
+  isPreRestore: boolean;
   createdBy: Types.ObjectId;
   createdAt: Date;
 }
@@ -78,6 +79,7 @@ vi.mock('./versions.model.js', async () => {
       title: doc.title ?? null,
       blockCount: Array.isArray(doc.blocksData) ? doc.blocksData.length : 0,
       isAutomatic: Boolean(doc.isAutomatic),
+      isPreRestore: Boolean(doc.isPreRestore),
       createdBy: String(doc.createdBy),
       createdAt: doc.createdAt.toISOString()
     }),
@@ -89,11 +91,26 @@ vi.mock('./versions.model.js', async () => {
       title: doc.title ?? null,
       blockCount: Array.isArray(doc.blocksData) ? doc.blocksData.length : 0,
       isAutomatic: Boolean(doc.isAutomatic),
+      isPreRestore: Boolean(doc.isPreRestore),
       createdBy: String(doc.createdBy),
       createdAt: doc.createdAt.toISOString(),
       blocksData: doc.blocksData
     }),
     VersionSnapshotModel: {
+      find: () => ({
+        sort: () => ({
+          limit: () => ({
+            select: () => ({
+              lean: () => ({
+                exec: async () => []
+              })
+            })
+          })
+        })
+      }),
+      deleteMany: () => ({
+        exec: async () => ({ deletedCount: 0 })
+      }),
       findOne: (filter: {
         pageId: string;
         isAutomatic?: boolean;
@@ -129,6 +146,7 @@ vi.mock('./versions.model.js', async () => {
         title: string | null;
         blocksData: unknown[];
         isAutomatic: boolean;
+        isPreRestore?: boolean;
         createdBy: string;
       }) => {
         const stored: StoredSnapshot = {
@@ -139,6 +157,7 @@ vi.mock('./versions.model.js', async () => {
           title: doc.title,
           blocksData: doc.blocksData,
           isAutomatic: doc.isAutomatic,
+          isPreRestore: doc.isPreRestore ?? false,
           createdBy: new MongooseTypes.ObjectId(doc.createdBy),
           createdAt: new Date()
         };
@@ -149,7 +168,13 @@ vi.mock('./versions.model.js', async () => {
   };
 });
 
-import { AUTO_SNAPSHOT_INTERVAL_MS, createAutoSnapshotIfDue } from './versions.service.js';
+import {
+  AUTO_SNAPSHOT_INTERVAL_MS,
+  chooseAutoSnapshotsToKeep,
+  createAutoSnapshotIfDue,
+  KEEP_NEWEST_AUTO_SNAPSHOTS,
+  MAX_SNAPSHOTS_PER_PAGE
+} from './versions.service.js';
 
 describe('Automatic version snapshots', () => {
   const pageId = String(new Types.ObjectId());
@@ -202,5 +227,25 @@ describe('Automatic version snapshots', () => {
     expect(second!.isAutomatic).toBe(true);
     expect(second!.versionNumber).toBe(2);
     expect(stores.snapshots).toHaveLength(2);
+  });
+
+  it('keeps the newest 10 automatic snapshots and one per UTC day beyond that, capped at 50', () => {
+    const uniqueDays = Array.from({ length: 70 }, (_, index) => ({
+      id: `snap-${index}`,
+      createdAt: new Date(Date.UTC(2026, 0, 30) - index * 24 * 60 * 60 * 1000)
+    }));
+    const keptUniqueDays = chooseAutoSnapshotsToKeep(uniqueDays);
+    expect(keptUniqueDays).toHaveLength(MAX_SNAPSHOTS_PER_PAGE);
+    expect(keptUniqueDays[0]).toBe('snap-0');
+    expect(keptUniqueDays).toContain('snap-49');
+    expect(keptUniqueDays).not.toContain('snap-50');
+
+    const sameDay = Array.from({ length: 13 }, (_, index) => ({
+      id: `same-${index}`,
+      createdAt: new Date(Date.UTC(2026, 0, 30, 12, index))
+    }));
+    const keptSameDay = chooseAutoSnapshotsToKeep(sameDay);
+    expect(keptSameDay).toHaveLength(KEEP_NEWEST_AUTO_SNAPSHOTS + 1);
+    expect(keptSameDay.at(-1)).toBe('same-10');
   });
 });

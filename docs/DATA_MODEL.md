@@ -98,6 +98,8 @@ Document node in the workspace navigation tree.
 - `{ workspaceId: 1, parentPageId: 1, orderIndex: 1 }`
 - `{ workspaceId: 1, isDeleted: 1 }`
 
+**Soft delete / trash lifecycle:** Deleting a page soft-deletes the page and all descendants with a shared `deletedAt` timestamp. Restore (`POST /pages/:id/restore`) restores the deleted batch. Trash listing lazily hard-purges pages whose `deletedAt` is older than **30 days** in bounded, idempotent batches (50 pages per batch, up to 4 batches per call); permanent delete / empty trash delete the page subtree and cascade blocks, comments, share links, version snapshots, notifications, import records, chat import records, and block batch receipts. Trash roots are deleted pages whose parent is missing or not deleted; descendant counts are computed from deleted pages sharing the same workspace.
+
 ---
 
 ### 2.5 `blocks`
@@ -125,16 +127,19 @@ Atomic unit of content inside a document.
 ---
 
 ### 2.6 `comments`
-Discussion threads attached to a specific block.
+Block-level discussion threads and one-level replies. Root comments have `parentId: null`; replies store the thread root ID in `parentId` (a reply to a reply is attached to the thread root). `mentions` is an explicit list of workspace member user IDs validated server-side; text is not parsed for `@` tokens.
 
 | Field | Type | Constraints | Description |
 | :--- | :--- | :--- | :--- |
 | `_id` | ObjectId | Primary Key | Identifier |
-| `blockId` | String (UUID)| Required | Target block |
+| `blockId` | String (UUID) | Required | Target block |
 | `pageId` | ObjectId | Ref: pages, Required | Owning page |
-| `authorId` | ObjectId | Ref: users, Required | Comment author |
+| `workspaceId` | ObjectId | Ref: workspaces, Required | Tenant isolation scope |
+| `authorId` | ObjectId | Ref: users, Required | Comment/reply author |
 | `content` | String | Required, Max 2000 chars | Comment body text |
-| `isResolved` | Boolean | Default: false | Thread resolution status |
+| `parentId` | String | Nullable, Default: null | Thread root comment ID for replies; `null` for roots |
+| `mentions` | String[] | Default: `[]`, Max 20 validated IDs | Mentioned workspace member user IDs |
+| `isResolved` | Boolean | Default: false | Thread resolution status (evaluated on root comments) |
 | `resolvedBy` | ObjectId | Ref: users, Nullable | Resolving user |
 | `createdAt` | Date | Required | Timestamp |
 | `updatedAt` | Date | Required | Timestamp |
@@ -142,49 +147,62 @@ Discussion threads attached to a specific block.
 **Indexes:**
 - `{ blockId: 1, createdAt: 1 }`
 - `{ pageId: 1, isResolved: 1 }`
+- `{ pageId: 1, parentId: 1, isResolved: 1 }`
+- `{ workspaceId: 1, blockId: 1 }`
+
+Deleting a root comment deletes its replies. Unresolved counts are computed from root comments (`parentId: null`, `isResolved: false`).
 
 ---
 
 ### 2.7 `shares`
-Public and restricted access links for pages.
+Share links for pages. **Two effective modes only:** `isPublic: true` (public read-only) and `isPublic: false` (workspace members only, requires authentication and workspace membership). `permission` is stored for backward compatibility but is reserved and ignored — `comment`/`edit` values never grant anonymous or cross-workspace write access; the UI only creates `view` links.
 
 | Field | Type | Constraints | Description |
 | :--- | :--- | :--- | :--- |
 | `_id` | ObjectId | Primary Key | Identifier |
 | `pageId` | ObjectId | Ref: pages, Required | Shared page |
+| `workspaceId` | ObjectId | Ref: workspaces, Required | Tenant scope |
 | `token` | String | Unique, Secure Random | Access token for URL |
-| `permission` | String | Enum: `view`, `comment`, `edit` | Granted access tier |
-| `isPublic` | Boolean | Default: false | Accessible without login |
+| `permission` | String | Enum: `view`, `comment`, `edit` | Reserved compatibility field (ignored for authorization; UI writes `view`) |
+| `isPublic` | Boolean | Default: false | `true` = public read-only; `false` = workspace members only |
 | `expiresAt` | Date | Nullable | Optional expiration date |
 | `createdBy` | ObjectId | Ref: users, Required | Creator of link |
 | `createdAt` | Date | Required | Timestamp |
+| `updatedAt` | Date | Required | Timestamp |
 
 **Indexes:**
 - `{ token: 1 }` (Unique)
 - `{ pageId: 1 }`
+- `{ workspaceId: 1, pageId: 1 }`
 
 ---
 
 ### 2.8 `version_snapshots`
-Historical snapshots of a page and its blocks.
+Historical snapshots of a page and its blocks. Automatic snapshots are created at most once per 10 minutes of block activity; manual snapshots are created on demand; pre-restore snapshots preserve the page before a restore overwrites it.
 
 | Field | Type | Constraints | Description |
 | :--- | :--- | :--- | :--- |
 | `_id` | ObjectId | Primary Key | Identifier |
 | `pageId` | ObjectId | Ref: pages, Required | Target page |
-| `versionNumber` | Number | Integer, Required | Monotonic page snapshot counter |
-| `title` | String | Optional | User-defined version label |
+| `workspaceId` | ObjectId | Ref: workspaces, Required | Tenant isolation scope |
+| `versionNumber` | Number | Integer, Required, unique per page | Monotonic page snapshot counter |
+| `title` | String | Nullable, Max 200 chars | User-defined version label (`null` for unnamed/automatic snapshots) |
 | `blocksData` | Array of Objects | Required | Serialized array of all blocks at snapshot |
+| `isAutomatic` | Boolean | Default: false | True for 10-minute debounced automatic snapshots |
+| `isPreRestore` | Boolean | Default: false | True for snapshots captured immediately before a restore |
 | `createdBy` | ObjectId | Ref: users, Required | User triggering snapshot |
 | `createdAt` | Date | Required | Snapshot timestamp |
 
 **Indexes:**
-- `{ pageId: 1, versionNumber: -1 }`
+- `{ pageId: 1, versionNumber: -1 }` (unique)
+- `{ pageId: 1, isAutomatic: 1, createdAt: -1 }`
+
+**Retention policy:** On every snapshot creation, automatic snapshots (candidates: `isAutomatic: true`, `title: null`, `isPreRestore: false`) are pruned: the newest 10 automatic snapshots are always kept, beyond those at most one automatic snapshot per UTC day is kept, and only the newest 50 automatic snapshots are considered (older ones are deleted). Pre-restore snapshots (`isPreRestore: true`) are pruned separately to the newest **10 per page**. Manual snapshots (`isAutomatic: false`, `isPreRestore: false`) and named versions (`title != null`, including named automatic snapshots) are not automatically pruned but are capped at **100 per page**: creating a manual snapshot or naming an unnamed automatic snapshot when 100 already exist is rejected with `409 VERSION_LIMIT_REACHED`. Pruning is bounded and idempotent. Snapshots are currently stored uncompressed (gzip compression remains deferred in `DEFERRED_DECISIONS.md`).
 
 ---
 
 ### 2.9 `notifications`
-User alerts for collaborative actions.
+User alerts for collaborative actions. Recipient dedupe, self-notification exclusion, mention precedence, and a 50-recipient fan-out cap apply per comment event.
 
 | Field | Type | Constraints | Description |
 | :--- | :--- | :--- | :--- |
@@ -193,9 +211,13 @@ User alerts for collaborative actions.
 | `type` | String | Enum: `mention`, `comment`, `invite`, `permission_change` | Notification category |
 | `actorId` | ObjectId | Ref: users, Required | Triggering user |
 | `pageId` | ObjectId | Ref: pages, Nullable | Relevant page |
-| `message` | String | Required | Display message |
+| `workspaceId` | ObjectId | Ref: workspaces, Nullable | Relevant workspace |
+| `blockId` | String | Nullable, Default: null | Comment thread block ID for deep links |
+| `commentId` | String | Nullable, Default: null | Comment ID for deep links |
+| `message` | String | Required, Max 500 chars | Display message |
 | `isRead` | Boolean | Default: false | Read status |
 | `createdAt` | Date | Required | Timestamp |
+| `updatedAt` | Date | Required | Timestamp |
 
 **Indexes:**
 - `{ userId: 1, isRead: 1, createdAt: -1 }`
@@ -228,3 +250,13 @@ Audit trail and log for imported files.
 ### Unresolved Design Questions
 - **Snapshot Storage Compression**: Should `version_snapshots.blocksData` be compressed (e.g. gzip / zlib) in MongoDB to save storage on large documents? *(Tracked in DECISIONS.md)*.
 - **Trash Purge Window**: Should soft-deleted pages be hard-purged after 30 days automatically via a TTL index or managed via user action?
+
+## Phase 3 databases
+
+Databases store up to 64 ordered columns keyed by stable IDs. The title ID is reserved. Row properties store typed values including ISO date strings or start/end pairs and member IDs. Timestamps come from row metadata. Rows reference pages and carry a version and fractional orderKey. The compound index ends with orderKey and _id for deterministic pagination. Pre-schema databases infer fields from up to 100 rows. Saved views hold a typed config with grouped predicates, sort, grouping, layout and search. Soft deletion hides the database as a unit. Permanent purge removes rows and views, preserving independent page records.
+
+## Phase 4 rich content
+
+Two partial indexes cover block pageRef and inlineMarks.pageRef within the workspace. Reverse lookup excludes deleted blocks and pages and reads current page titles. Search also covers child paragraphs, grid cells, column text, alt text, file names and web addresses.
+
+GridFS uses attachments.files and attachments.chunks. The metadata contains pageId, workspaceId, userId and detected MIME type. Each file is limited to 5 MiB, each uploader to 25 MiB and each workspace to 100 MiB. The quota check and upload queue assume one API instance. Atlas M0 has 512 MB for the entire database including indexes, snapshots and attachments. Deleted blocks and historical snapshots may still reference files, so storage use persists after block deletion. For S3 or Cloudinary, implement the StorageProvider put/get methods, preserve metadata, stable IDs, authorization and quotas, then migrate existing objects before switching reads.

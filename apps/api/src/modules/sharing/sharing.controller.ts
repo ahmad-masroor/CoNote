@@ -1,8 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { CreateShareLinkRequest } from '@conote/contracts';
+import type { CreateShareLinkRequest, DuplicateSharedPageRequest } from '@conote/contracts';
 import { authenticateAccessToken } from '../../middleware/requireAuth.js';
+import { duplicateSharedPageForUser } from '../pages/pageDuplicate.service.js';
 import {
   createShareLink,
+  getPageAccess,
   getSharedPageByToken,
   listPageShareLinks,
   revokeShareLink
@@ -44,6 +46,22 @@ export async function listPageShareLinksHandler(
   }
 }
 
+export async function getPageAccessHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const access = await getPageAccess(req.params.id, req.user!.id);
+    res.status(200).json({
+      success: true,
+      data: access
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function getSharedPageByTokenHandler(
   req: Request,
   res: Response,
@@ -62,6 +80,26 @@ export async function getSharedPageByTokenHandler(
 
     const result = await getSharedPageByToken(req.params.token, viewerUserId);
     res.status(200).json({
+      success: true,
+      data: result
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function duplicateSharedPageHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const result = await duplicateSharedPageForUser(
+      req.params.token,
+      req.user!.id,
+      req.body as DuplicateSharedPageRequest
+    );
+    res.status(201).json({
       success: true,
       data: result
     });

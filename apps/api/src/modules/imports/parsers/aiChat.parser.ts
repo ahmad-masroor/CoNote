@@ -6,7 +6,14 @@ import { sanitizeImportedText } from './sanitize.js';
 interface ChatTurn {
   role: 'user' | 'assistant';
   text: string;
+  /** Position of the conversation in the export, for exports with many. */
+  conversation: number;
 }
+
+export interface ChatConversation { title: string; start: number; count: number }
+
+const titleOf = (value: unknown, index: number) =>
+  typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : `Conversation ${index + 1}`;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -32,16 +39,33 @@ function extractTextContent(value: unknown): string {
   return '';
 }
 
-function parseChatGptConversation(convo: Record<string, unknown>): ChatTurn[] {
+/** Nodes from the conversation's current reply back to its first message. */
+function activeBranch(mapping: Record<string, unknown>, current: unknown): Record<string, unknown>[] | null {
+  if (typeof current !== 'string') return null;
+  const path: Record<string, unknown>[] = [];
+  const seen = new Set<string>();
+  for (let id: unknown = current; typeof id === 'string' && !seen.has(id); ) {
+    seen.add(id);
+    const node = mapping[id];
+    if (!isRecord(node)) break;
+    path.push(node);
+    id = node.parent;
+  }
+  return path.length ? path.reverse() : null;
+}
+
+function parseChatGptConversation(convo: Record<string, unknown>, conversation: number): ChatTurn[] {
   const turns: ChatTurn[] = [];
 
   if (isRecord(convo.mapping)) {
-    const nodes = Object.values(convo.mapping).filter(isRecord);
+    // Regenerated replies are siblings in the tree; only the visible branch is imported.
+    const nodes = activeBranch(convo.mapping, convo.current_node) ?? Object.values(convo.mapping).filter(isRecord);
     const orderedMessages: Array<{ createTime: number; role: string; text: string }> = [];
 
     for (const node of nodes) {
       if (!isRecord(node.message)) continue;
       const msg = node.message;
+      if (isRecord(msg.metadata) && msg.metadata.is_visually_hidden_from_conversation === true) continue;
       const author = isRecord(msg.author) ? msg.author : {};
       const role = typeof author.role === 'string' ? author.role.toLowerCase() : '';
       if (role !== 'user' && role !== 'assistant') continue;
@@ -54,9 +78,10 @@ function parseChatGptConversation(convo: Record<string, unknown>): ChatTurn[] {
       });
     }
 
-    orderedMessages.sort((a, b) => a.createTime - b.createTime);
+    // A walked branch is already in order; the fallback needs sorting by time.
+    if (!activeBranch(convo.mapping, convo.current_node)) orderedMessages.sort((a, b) => a.createTime - b.createTime);
     for (const msg of orderedMessages) {
-      turns.push({ role: msg.role === 'user' ? 'user' : 'assistant', text: msg.text });
+      turns.push({ role: msg.role === 'user' ? 'user' : 'assistant', text: msg.text, conversation });
     }
     return turns;
   }
@@ -71,7 +96,7 @@ function parseChatGptConversation(convo: Record<string, unknown>): ChatTurn[] {
       if (role !== 'user' && role !== 'assistant') continue;
       const text = extractTextContent(item.content).trim();
       if (text) {
-        turns.push({ role: role === 'user' ? 'user' : 'assistant', text });
+        turns.push({ role: role === 'user' ? 'user' : 'assistant', text, conversation });
       }
     }
   }
@@ -83,7 +108,7 @@ function parseClaudePayload(raw: unknown): ChatTurn[] {
   const convos = Array.isArray(raw) ? raw.filter(isRecord) : isRecord(raw) ? [raw] : [];
   const turns: ChatTurn[] = [];
 
-  for (const convo of convos) {
+  for (const [conversation, convo] of convos.entries()) {
     const list = Array.isArray(convo.chat_messages)
       ? convo.chat_messages
       : Array.isArray(convo.messages)
@@ -106,7 +131,8 @@ function parseClaudePayload(raw: unknown): ChatTurn[] {
       if (text) {
         turns.push({
           role: sender === 'human' || sender === 'user' ? 'user' : 'assistant',
-          text
+          text,
+          conversation
         });
       }
     }
@@ -119,7 +145,7 @@ function parseGeminiPayload(raw: unknown): ChatTurn[] {
   const convos = Array.isArray(raw) ? raw.filter(isRecord) : isRecord(raw) ? [raw] : [];
   const turns: ChatTurn[] = [];
 
-  for (const convo of convos) {
+  for (const [conversation, convo] of convos.entries()) {
     const list = Array.isArray(convo.contents)
       ? convo.contents
       : Array.isArray(convo.turns)
@@ -140,12 +166,17 @@ function parseGeminiPayload(raw: unknown): ChatTurn[] {
         (typeof item.text === 'string' ? item.text : '')
       ).trim();
       if (text) {
-        turns.push({ role: role === 'user' ? 'user' : 'assistant', text });
+        turns.push({ role: role === 'user' ? 'user' : 'assistant', text, conversation });
       }
     }
   }
 
   return turns;
+}
+
+function conversationTitles(raw: unknown, source: AiImportSource): string[] {
+  const convos = Array.isArray(raw) ? raw.filter(isRecord) : isRecord(raw) ? [raw] : [];
+  return convos.map((convo, index) => titleOf(source === 'claude' ? convo.name ?? convo.title : convo.title, index));
 }
 
 function detectSourceType(raw: unknown): AiImportSource | null {
@@ -169,10 +200,10 @@ function detectSourceType(raw: unknown): AiImportSource | null {
   return null;
 }
 
-export function parseAiChatToBlocks(
+export function parseAiChatTurns(
   raw: unknown,
   explicitSource?: AiImportSource
-): { sourceType: AiImportSource; blocks: ParsedBlockDraft[] } {
+): { sourceType: AiImportSource; turns: ChatTurn[]; conversations: ChatConversation[] } {
   const sourceType = explicitSource ?? detectSourceType(raw);
   if (!sourceType) {
     throw new AppError(
@@ -185,8 +216,8 @@ export function parseAiChatToBlocks(
   let turns: ChatTurn[] = [];
   if (sourceType === 'chatgpt') {
     const convos = Array.isArray(raw) ? raw.filter(isRecord) : isRecord(raw) ? [raw] : [];
-    for (const convo of convos) {
-      turns.push(...parseChatGptConversation(convo));
+    for (const [index, convo] of convos.entries()) {
+      turns.push(...parseChatGptConversation(convo, index));
     }
   } else if (sourceType === 'claude') {
     turns = parseClaudePayload(raw);
@@ -202,8 +233,35 @@ export function parseAiChatToBlocks(
     );
   }
 
+  const titles = conversationTitles(raw, sourceType);
+  const conversations: ChatConversation[] = [];
+  turns.forEach((turn, index) => {
+    const last = conversations.at(-1);
+    if (last && titles[turn.conversation] === last.title && index === last.start + last.count) last.count++;
+    else conversations.push({ title: titles[turn.conversation] ?? `Conversation ${turn.conversation + 1}`, start: index, count: 1 });
+  });
+  return { sourceType, turns, conversations };
+}
+
+export function parseAiChatToBlocks(
+  raw: unknown,
+  explicitSource?: AiImportSource,
+  selectedTurns?: readonly number[]
+): { sourceType: AiImportSource; blocks: ParsedBlockDraft[]; turns: ChatTurn[] } {
+  const parsed = parseAiChatTurns(raw, explicitSource);
+  const selected = selectedTurns && new Set(selectedTurns);
+  const turns = selected ? parsed.turns.filter((_, index) => selected.has(index)) : parsed.turns;
+
   const blocks: ParsedBlockDraft[] = [];
+  const several = parsed.conversations.length > 1;
+  const titles = new Map(parsed.conversations.map(item => [parsed.turns[item.start].conversation, item.title]));
+  let shown = -1;
   for (const turn of turns) {
+    if (several && turn.conversation !== shown) {
+      shown = turn.conversation;
+      const title = sanitizeImportedText(titles.get(shown) ?? `Conversation ${shown + 1}`, 200);
+      if (title) blocks.push({ type: 'heading_2', content: title, properties: {} });
+    }
     if (turn.role === 'user') {
       const sanitized = sanitizeImportedText(turn.text);
       if (sanitized.length > 0) {
@@ -222,5 +280,5 @@ export function parseAiChatToBlocks(
     throw new AppError('Imported chat produced no content blocks', 400, 'INVALID_IMPORT_FORMAT');
   }
 
-  return { sourceType, blocks };
+  return { sourceType: parsed.sourceType, blocks, turns };
 }

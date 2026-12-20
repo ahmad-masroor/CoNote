@@ -1,5 +1,7 @@
+import type {Block} from '@conote/contracts';
+import {serializeBlocksToMarkdown} from '../exports/exports.service.js';
 import { describe, expect, it } from 'vitest';
-import { parseAiChatToBlocks } from './parsers/aiChat.parser.js';
+import { parseAiChatToBlocks, parseAiChatTurns } from './parsers/aiChat.parser.js';
 import { parseMarkdownToBlocks } from './parsers/markdown.parser.js';
 import {
   assertSafeObjectStructure,
@@ -144,5 +146,52 @@ describe('Import parsers & sanitization', () => {
     const gemini = parseAiChatToBlocks(geminiExport);
     expect(gemini.sourceType).toBe('gemini');
     expect(gemini.blocks.map((b) => b.type)).toEqual(['callout', 'code_block']);
+  });
+});
+
+it('round trips extended blocks via readable Markdown with structured metadata',()=>{
+ const types:Block['type'][]=['toggle','table','image','file','bookmark','embed','equation','columns','page_link','toc','database_view'];
+ const drafts=types.map(type=>({type,content:'Example',properties:{grid:[['Name'],['Ada']],children:['a']}}));
+ const md=serializeBlocksToMarkdown(drafts as unknown as Block[]);
+ expect(md).toContain('| Ada |');
+ expect(parseMarkdownToBlocks(md)).toEqual(drafts);
+ expect(parseMarkdownToBlocks('| Heading |\n| --- |\n| First |')[0].properties.grid).toEqual([['Heading'],['First']]);
+});
+
+describe('Real export shapes', () => {
+  const node = (id: string, parent: string | null, role: string, text: string, extra: object = {}) => ({
+    id, parent, children: [],
+    message: { id, author: { role }, create_time: 1, content: { content_type: 'text', parts: [text] }, metadata: extra }
+  });
+
+  it('follows the visible ChatGPT branch and skips hidden system messages', () => {
+    const export_ = [{
+      title: 'Caching', current_node: 'a2',
+      mapping: {
+        root: { id: 'root', parent: null, children: ['sys'], message: null },
+        sys: node('sys', 'root', 'system', 'hidden prompt', { is_visually_hidden_from_conversation: true }),
+        q: node('q', 'sys', 'user', 'What is a CDN?'),
+        a1: node('a1', 'q', 'assistant', 'Discarded first reply'),
+        a2: node('a2', 'q', 'assistant', 'Kept regenerated reply')
+      }
+    }];
+    const parsed = parseAiChatTurns(export_);
+    expect(parsed.turns.map(turn => turn.text)).toEqual(['What is a CDN?', 'Kept regenerated reply']);
+    expect(parsed.conversations).toEqual([{ title: 'Caching', start: 0, count: 2 }]);
+  });
+
+  it('labels each conversation of a multi-conversation export and honours the selection', () => {
+    const raw = [
+      { name: 'First chat', chat_messages: [{ sender: 'human', text: 'one' }, { sender: 'assistant', text: 'two' }] },
+      { name: 'Second chat', chat_messages: [{ sender: 'human', text: 'three' }, { sender: 'assistant', text: 'four' }] }
+    ];
+    const parsed = parseAiChatTurns(raw);
+    expect(parsed.conversations).toEqual([
+      { title: 'First chat', start: 0, count: 2 }, { title: 'Second chat', start: 2, count: 2 }
+    ]);
+    const { blocks } = parseAiChatToBlocks(raw, undefined, [2, 3]);
+    expect(blocks.map(block => [block.type, block.content])).toEqual([
+      ['heading_2', 'Second chat'], ['callout', 'three'], ['paragraph', 'four']
+    ]);
   });
 });

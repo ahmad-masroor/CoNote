@@ -1,13 +1,24 @@
 import mongoose from 'mongoose';
 import { RefreshTokenModel } from '../modules/auth/refreshToken.model.js';
 import { SessionModel } from '../modules/auth/session.model.js';
+import { BlockBatchReceiptModel } from '../modules/blocks/blockBatchReceipt.model.js';
 import { BlockModel } from '../modules/blocks/blocks.model.js';
 import { CommentModel } from '../modules/comments/comments.model.js';
+import {
+  DatabaseModel,
+  DatabaseRowModel,
+  DatabaseViewModel
+} from '../modules/databases/databases.model.js';
+import { BoardLayoutModel } from '../modules/board/board.model.js';
+import { WorkspaceInviteModel } from '../modules/invites/invites.model.js';
+import { PageTemplateModel } from '../modules/templates/templates.model.js';
 import { ImportRecordModel } from '../modules/imports/imports.model.js';
+import { ChatImportRecordModel } from '../modules/integrations/chatImportRecord.model.js';
 import { NotificationModel } from '../modules/notifications/notifications.model.js';
 import { PageModel } from '../modules/pages/pages.model.js';
 import { ShareLinkModel } from '../modules/sharing/sharing.model.js';
 import { UserModel } from '../modules/users/users.model.js';
+import { UserWorkspacePreferencesModel } from '../modules/users/userWorkspacePreferences.model.js';
 import { VersionSnapshotModel } from '../modules/versions/versions.model.js';
 import {
   WorkspaceMembershipModel,
@@ -69,6 +80,7 @@ export async function connectTestDatabase(): Promise<string> {
   // Ensure schema-defined unique and TTL indexes exist before assertions run.
   await Promise.all([
     UserModel.syncIndexes(),
+    UserWorkspacePreferencesModel.syncIndexes(),
     SessionModel.syncIndexes(),
     RefreshTokenModel.syncIndexes(),
     WorkspaceModel.syncIndexes(),
@@ -79,7 +91,10 @@ export async function connectTestDatabase(): Promise<string> {
     ShareLinkModel.syncIndexes(),
     VersionSnapshotModel.syncIndexes(),
     NotificationModel.syncIndexes(),
-    ImportRecordModel.syncIndexes()
+    ImportRecordModel.syncIndexes(),
+    WorkspaceInviteModel.syncIndexes(),
+    PageTemplateModel.syncIndexes(),
+    BoardLayoutModel.syncIndexes()
   ]);
 
   return actualDbName;
@@ -89,7 +104,17 @@ export async function clearTestDatabase(): Promise<void> {
   if (mongoose.connection.readyState !== 1) return;
 
   await Promise.all([
+    BlockBatchReceiptModel.deleteMany({}).exec(),
+    mongoose.connection.db!.collection('attachments.files').deleteMany({}),
+    mongoose.connection.db!.collection('attachments.chunks').deleteMany({}),
+    DatabaseRowModel.deleteMany({}).exec(),
+    DatabaseViewModel.deleteMany({}).exec(),
+    DatabaseModel.deleteMany({}).exec(),
+    ChatImportRecordModel.deleteMany({}).exec(),
     ImportRecordModel.deleteMany({}).exec(),
+    WorkspaceInviteModel.deleteMany({}).exec(),
+    PageTemplateModel.deleteMany({}).exec(),
+    BoardLayoutModel.deleteMany({}).exec(),
     NotificationModel.deleteMany({}).exec(),
     VersionSnapshotModel.deleteMany({}).exec(),
     ShareLinkModel.deleteMany({}).exec(),
@@ -98,6 +123,7 @@ export async function clearTestDatabase(): Promise<void> {
     PageModel.deleteMany({}).exec(),
     WorkspaceMembershipModel.deleteMany({}).exec(),
     WorkspaceModel.deleteMany({}).exec(),
+    UserWorkspacePreferencesModel.deleteMany({}).exec(),
     RefreshTokenModel.deleteMany({}).exec(),
     SessionModel.deleteMany({}).exec(),
     UserModel.deleteMany({}).exec()

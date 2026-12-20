@@ -5,6 +5,7 @@ import type {
   PaginationMeta
 } from '@conote/contracts';
 import { AppError } from '../../middleware/errorHandler.js';
+import { UserModel } from '../users/users.model.js';
 import { getRealtimeBroadcaster } from '../realtime/realtime.broadcaster.js';
 import {
   NotificationModel,
@@ -18,6 +19,8 @@ export interface CreateNotificationInput {
   actorId: string;
   pageId?: string | null;
   workspaceId?: string | null;
+  blockId?: string | null;
+  commentId?: string | null;
   message: string;
 }
 
@@ -38,6 +41,9 @@ export async function createNotification(
   if (input.userId === input.actorId) {
     return null;
   }
+  if (await UserModel.exists({ _id: input.userId, mutedNotificationTypes: input.type })) {
+    return null;
+  }
 
   const created = await NotificationModel.create({
     userId: input.userId,
@@ -45,6 +51,8 @@ export async function createNotification(
     actorId: input.actorId,
     pageId: input.pageId ?? null,
     workspaceId: input.workspaceId ?? null,
+    blockId: input.blockId ?? null,
+    commentId: input.commentId ?? null,
     message: input.message.trim().slice(0, 500),
     isRead: false
   });

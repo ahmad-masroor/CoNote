@@ -53,7 +53,8 @@ Once the API writes records, MongoDB creates these collections in `conote_dev`:
 ### Users (`/api/v1/users`)
 - `GET /api/v1/users/me` — Get current authenticated user profile.
 - `PATCH /api/v1/users/me` — Update `fullName`, `avatarUrl`, or `color`.
-- `GET /api/v1/users/search?email=...` (or `?q=...`) — Search users by email or name for workspace invitations (sanitized `UserSummary[]`).
+
+> `GET /api/v1/users/search` was removed in a Phase 1 follow-up: it allowed authenticated users to confirm whether an arbitrary email had an account and retrieve that user's summary. Workspace invites resolve existing accounts by exact email server-side and are rate-limited per actor.
 
 ### Workspaces & RBAC (`/api/v1/workspaces`)
 - `POST /api/v1/workspaces` — Create workspace and assign creator as `owner`.

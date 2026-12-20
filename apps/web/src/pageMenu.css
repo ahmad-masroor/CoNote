@@ -1,0 +1,42 @@
+.page-menu-wrap { position: relative; flex: none; }
+.page-menu-toggle { display: inline-flex; align-items: center; gap: .25rem; }
+.page-menu-dropdown { position: absolute; z-index: 8; inset-block-start: calc(100% + .35rem); inset-inline-end: 0; inline-size: min(15rem, calc(100vw - 1.5rem)); display: grid; gap: .1rem; padding: .3rem; background: var(--sheet); border: 1px solid var(--control); border-radius: .4rem; box-shadow: 0 .65rem 1.6rem #25211e2c; }
+.page-menu-dropdown button { text-align: start; padding: .5rem .55rem; border: 0; border-radius: .25rem; background: transparent; font-size: .875rem; }
+.page-menu-dropdown button:hover:not(:disabled), .page-menu-dropdown button:focus-visible { background: var(--paper2); color: var(--accent-ink); }
+
+.duplicate-dialog { position: fixed; inset: clamp(1rem, 10dvh, 5rem) 0 auto; margin: 0 auto; inline-size: min(30rem, calc(100vi - 1.5rem)); max-inline-size: none; padding: 0; background: var(--paper); color: var(--ink); border: 1px solid var(--control); border-radius: .6rem; overflow: hidden; }
+.duplicate-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; padding: 1rem 1.15rem .7rem; background: var(--sheet); border-block-end: 1px solid var(--line); }
+.duplicate-head .eyebrow { margin-block-end: .2rem; }
+.duplicate-head h2 { margin: 0; font: 500 1.45rem/1.2 var(--serif); overflow-wrap: anywhere; }
+.duplicate-form { display: grid; gap: .75rem; padding: 1rem 1.15rem 1.2rem; }
+.duplicate-check { display: flex; align-items: center; gap: .5rem; font-size: .9rem; font-weight: 600; }
+.duplicate-check input { accent-color: var(--accent); inline-size: 1.05rem; block-size: 1.05rem; }
+.duplicate-hint { margin: 0; color: var(--mute); font-size: .8125rem; }
+.duplicate-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
+.study-dialog { position: fixed; inset: clamp(1rem, 10dvh, 5rem) 0 auto; margin: 0 auto; inline-size: min(34rem, calc(100vi - 1.5rem)); max-inline-size: none; padding: 0; background: var(--paper); color: var(--ink); border: 1px solid var(--control); border-radius: .6rem; overflow: hidden; }
+.study-dialog > p { margin: 1rem 1.15rem; }
+.study-review { display: grid; gap: .75rem; padding: 1rem 1.15rem 1.2rem; }
+.study-progress { margin: 0; color: var(--mute); font-size: .82rem; }
+.study-card { display: grid; gap: .65rem; min-block-size: 12rem; align-content: center; padding: 1.2rem; border: 1.5px solid var(--ink); border-radius: .4rem; background: var(--sheet); color: var(--ink); text-align: start; box-shadow: .3rem .3rem 0 var(--ink); }
+.study-card > span:nth-child(2) { font: 500 1.25rem/1.5 var(--serif); overflow-wrap: anywhere; }
+.study-card small { color: var(--mute); }
+.study-empty { color: var(--mute); line-height: 1.5; }
+
+@media (max-width: 53.75em) {
+  .page-menu-dropdown { position: fixed; inset: auto .5rem .5rem .5rem; inline-size: auto; }
+  .page-menu-dropdown button { min-block-size: 2.75rem; }
+  .duplicate-dialog .btn { min-block-size: 2.75rem; }
+  .study-dialog .btn { min-block-size: 2.75rem; }
+}
+.page-appearance-dialog { position: fixed; inset: clamp(1rem, 10dvh, 5rem) 0 auto; margin: 0 auto; inline-size: min(32rem, calc(100vi - 1.5rem)); max-inline-size: none; padding: 0; background: var(--paper); color: var(--ink); border: 1px solid var(--control); border-radius: .6rem; overflow: hidden; }
+.page-appearance-dialog .duplicate-head { padding: .9rem 1rem .6rem; }
+.page-appearance-dialog .duplicate-head h2 { margin: 0; font: 500 1.7rem/1.15 var(--serif); }
+.page-appearance-form { display: grid; gap: .75rem; padding: .5rem 1rem 1rem; }
+.page-appearance-form label { display: grid; gap: .3rem; font-size: .875rem; font-weight: 600; }
+.page-appearance-form input { min-block-size: 2.65rem; inline-size: 100%; padding: .45rem .6rem; border: 1px solid var(--control); border-radius: .3rem; background: var(--sheet); color: var(--ink); }
+.page-appearance-form .duplicate-actions { justify-content: flex-end; }
+.page-title-row { display: flex; align-items: center; gap: .65rem; }
+.page-title-row .title { min-inline-size: 0; flex: 1; }
+.page-icon { flex: none; font-size: clamp(1.8rem, 1.3rem + 1.5vi, 2.7rem); line-height: 1; }
+.page-cover { display: block; inline-size: 100%; max-block-size: 15rem; object-fit: cover; border: 1px solid var(--line); border-radius: .45rem; margin-block-end: 1rem; }
+@media (max-width: 53.75em) { .page-appearance-dialog .btn { min-block-size: 2.75rem; } }

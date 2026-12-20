@@ -1,8 +1,9 @@
-import type { UpdateProfileRequest, User, UserSummary } from '@conote/contracts';
+import { NotificationTypeSchema, type NotificationPreferences, type UpdateNotificationPreferencesRequest } from '@conote/contracts';
+import type { SidebarPreferences, SidebarPreferencesResponse, UpdateProfileRequest, UpdateSidebarPreferencesRequest, User } from '@conote/contracts';
 import { AppError } from '../../middleware/errorHandler.js';
-import { toPublicUser, toUserSummary, UserModel, type UserLean } from './users.model.js';
-
-const EMAIL_FORMAT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+import { toPublicUser, UserModel, type UserLean } from './users.model.js';
+import { assertWorkspaceAccess } from '../permissions/permissions.service.js';
+import { UserWorkspacePreferencesModel, toSidebarPreferences } from './userWorkspacePreferences.model.js';
 
 export async function getUserProfileById(userId: string): Promise<User> {
   const user = await UserModel.findById(userId).lean<UserLean>().exec();
@@ -31,7 +32,7 @@ export async function updateUserProfile(
   const updated = await UserModel.findByIdAndUpdate(
     userId,
     { $set: updateFields },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   )
     .lean<UserLean>()
     .exec();
@@ -43,12 +44,46 @@ export async function updateUserProfile(
   return toPublicUser(updated);
 }
 
-export async function searchUsers(query: string): Promise<UserSummary[]> {
-  const normalizedEmail = query.trim().toLowerCase();
-  if (!EMAIL_FORMAT_REGEX.test(normalizedEmail)) {
-    return [];
-  }
+export async function getSidebarPreferences(userId: string, workspaceId: string): Promise<SidebarPreferencesResponse> {
+  await assertWorkspaceAccess(workspaceId, userId);
+  const preferences = await UserWorkspacePreferencesModel.findOne({ userId, workspaceId })
+    .lean()
+    .exec();
+  return toSidebarPreferences(preferences);
+}
 
-  const user = await UserModel.findOne({ email: normalizedEmail }).lean<UserLean>().exec();
-  return user ? [toUserSummary(user)] : [];
+export async function updateSidebarPreferences(
+  userId: string,
+  workspaceId: string,
+  updates: UpdateSidebarPreferencesRequest
+): Promise<SidebarPreferencesResponse> {
+  await assertWorkspaceAccess(workspaceId, userId);
+  const updateFields: Partial<SidebarPreferences> = {};
+  if (updates.collapsedPageIds !== undefined) updateFields.collapsedPageIds = [...new Set(updates.collapsedPageIds)];
+  if (updates.favoritePageIds !== undefined) updateFields.favoritePageIds = [...new Set(updates.favoritePageIds)];
+  if (updates.recentPageIds !== undefined) updateFields.recentPageIds = [...new Set(updates.recentPageIds)].slice(0, 8);
+
+  const preferences = await UserWorkspacePreferencesModel.findOneAndUpdate(
+    { userId, workspaceId },
+    { $set: updateFields },
+    { upsert: true, returnDocument: 'after', runValidators: true, setDefaultsOnInsert: true }
+  ).lean().exec();
+  return toSidebarPreferences(preferences);
+}
+
+export async function getNotificationPreferences(userId: string): Promise<NotificationPreferences> {
+  const user = await UserModel.findById(userId).select('mutedNotificationTypes').lean<{ mutedNotificationTypes?: string[] }>();
+  if (!user) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+  const muted = new Set(user.mutedNotificationTypes ?? []);
+  return Object.fromEntries(NotificationTypeSchema.options.map(type => [type, !muted.has(type)])) as NotificationPreferences;
+}
+
+export async function updateNotificationPreferences(
+  userId: string,
+  updates: UpdateNotificationPreferencesRequest
+): Promise<NotificationPreferences> {
+  const next = { ...await getNotificationPreferences(userId), ...updates };
+  const muted = NotificationTypeSchema.options.filter(type => !next[type]);
+  await UserModel.updateOne({ _id: userId }, { $set: { mutedNotificationTypes: muted } });
+  return next;
 }

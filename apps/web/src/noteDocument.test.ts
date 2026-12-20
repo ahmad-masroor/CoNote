@@ -1,3 +1,5 @@
+import { parsePaste } from './NoteActions';
+import { EmbedUrlSchema, PageBlockBatchSchema } from '@conote/contracts';
 import { history, redo, undo } from 'prosemirror-history';
 import { DOMParser } from 'prosemirror-model';
 import { EditorState, TextSelection, type Transaction } from 'prosemirror-state';
@@ -120,4 +122,41 @@ it('repairs a copied ID without renaming the original or adding another undo eve
   expect(undo(state, dispatch)).toBe(false);
   expect(redo(state, dispatch)).toBe(true);
   expect(fromNoteDocument(state.doc)).toEqual(copied);
+});
+
+it('round trips all extended blocks, grouped inline marks and structured properties',()=>{
+ const types:NoteBlock['type'][]=['toggle','table','image','file','bookmark','embed','equation','columns','page_link','toc','database_view'];
+ const blocks:NoteBlock[]=types.map(type=>({
+   type,id:crypto.randomUUID(),content:'ab\ncd',properties:{children:['a'],grid:[['x']],columns:[['a'],['b']],
+   inlineMarks:[{from:0,to:1,code:true,strike:true,link:'https://example.org',textColor:'#aa3322'},
+     {from:1,to:2,math:true,highlight:'#abcabc',pageRef:'123456789012345678901234'}]}
+ }));
+ const doc=toNoteDocument(blocks);
+ doc.check();
+ expect(fromNoteDocument(doc)).toEqual(blocks);
+});
+
+it('converts plaintext Markdown and links while keeping embed origins bounded',()=>{
+ const fragment=parsePaste('# Title\n- [x] Completed\nhttps://example.org/').content;
+ expect(fragment.child(0).type.name).toBe('heading_1');
+ expect(fragment.child(1).attrs.properties.checked).toBe(true);
+ expect(fragment.child(2).firstChild?.marks[0].attrs.value).toBe('https://example.org/');
+ expect(EmbedUrlSchema.safeParse('https://player.vimeo.com/video/100').success).toBe(true);
+ expect(EmbedUrlSchema.safeParse('https://player.vimeo.com.example.org/video/100').success).toBe(false);
+ expect(EmbedUrlSchema.safeParse('javascript:alert(0)').success).toBe(false);
+});
+
+it('keeps structured property edits in history and excludes remote transactions',()=>{
+ const original:NoteBlock={id,type:'table',content:'Grid',properties:{grid:[['before']]}};
+ let state=EditorState.create({doc:toNoteDocument([original, {...paragraph('Remote'),id:crypto.randomUUID()}]),plugins:[history(),noteIds]});
+ const dispatch=(tr:Transaction)=>{state=state.apply(tr)};
+ dispatch(state.tr.setNodeAttribute(0,'properties',{grid:[['after']]}));
+ dispatch(state.tr.insertText('!',state.doc.content.size-1).setMeta('addToHistory',false));
+ expect(undo(state,dispatch)).toBe(true);
+ const [grid,remote]=fromNoteDocument(state.doc);
+ expect(grid).toEqual(original);
+ expect(remote.content).toBe('Remote!');
+ expect(PageBlockBatchSchema.safeParse({batchId:crypto.randomUUID(),edits:[{...grid,kind:'update',expectedVersion:1}]}).success).toBe(true);
+ expect(redo(state,dispatch)).toBe(true);
+ expect(fromNoteDocument(state.doc)[0].properties.grid).toEqual([['after']]);
 });

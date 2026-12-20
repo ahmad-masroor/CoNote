@@ -1,0 +1,38 @@
+.share-dialog { position: fixed; inset: clamp(1rem, 6dvh, 3rem) 0 auto; margin: 0 auto; inline-size: min(48rem, calc(100vi - 1.5rem)); max-inline-size: none; max-block-size: calc(100dvh - clamp(2rem, 12dvh, 6rem)); padding: 0; background: var(--paper); color: var(--ink); border: 1px solid var(--control); border-radius: .6rem; overflow: hidden; }
+.share-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; padding: 1rem 1.25rem .75rem; background: var(--sheet); border-block-end: 1px solid var(--line); }
+.share-head .eyebrow { margin-block-end: .2rem; }
+.share-head h2 { margin: 0; font: 500 1.6rem/1.2 var(--serif); overflow-wrap: anywhere; }
+.share-body { padding: 1rem 1.25rem 1.4rem; display: grid; gap: .9rem; overflow: auto; max-block-size: calc(100dvh - 12rem); }
+.share-ok { margin: 0; color: var(--teal); font-size: .875rem; }
+.share-note { margin: 0; padding: .55rem .7rem; background: var(--paper2); border-radius: .3rem; color: var(--mute); font-size: .8125rem; }
+.share-error { display: grid; gap: .35rem; justify-items: start; padding: .6rem; background: var(--sheet); border-inline-start: 3px solid #9c2f23; font-size: .8125rem; }
+.share-error p { margin: 0; color: #9c2f23; }
+.share-section { display: grid; gap: .55rem; padding: .85rem; background: var(--sheet); border: 1px solid var(--line); border-radius: .45rem; }
+.share-section h3 { margin: 0; font: 600 .8rem/1.4 var(--sans); letter-spacing: .09em; text-transform: uppercase; color: var(--mute); }
+.share-hint { margin: 0; color: var(--mute); font-size: .8125rem; }
+.share-small { font-size: .78rem; }
+.share-link-form, .share-invite-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem; }
+.share-link-form label, .share-invite-form label { display: grid; gap: .25rem; font-size: .8125rem; font-weight: 600; min-inline-size: 11rem; flex: 1; }
+.share-link-form select, .share-link-form input, .share-invite-form select, .share-invite-form input { min-block-size: 2.45rem; padding: .4rem .55rem; border: 1px solid var(--control); border-radius: .3rem; background: white; font-weight: 400; }
+.share-expiry-toggle { display: inline-flex !important; flex-direction: row; align-items: center; gap: .4rem; min-inline-size: auto !important; flex: none !important; min-block-size: 2.45rem; }
+.share-expiry-toggle input { min-block-size: 1rem; inline-size: 1rem; accent-color: var(--accent); }
+.share-link-list, .share-member-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.share-link-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .55rem .6rem; background: var(--paper); border: 1px solid var(--line); border-radius: .35rem; }
+.share-link-main { display: grid; gap: .2rem; min-inline-size: 0; flex: 1 1 16rem; }
+.share-link-main b { font-size: .875rem; }
+.share-url { font: .75rem/1.4 var(--mono); color: var(--accent-ink); overflow-wrap: anywhere; }
+.share-link-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.share-member-list li { display: flex; align-items: center; gap: .55rem; padding: .45rem .35rem; border-block-end: 1px solid var(--line); }
+.share-member-list li:last-child { border-block-end: 0; }
+.share-av { display: inline-grid; place-items: center; flex: none; inline-size: 1.85rem; block-size: 1.85rem; border-radius: 50%; background: var(--paper2); border: 2px solid var(--control); font-size: .75rem; font-weight: 700; }
+.share-member-text { display: grid; min-inline-size: 0; flex: 1; }
+.share-member-text b { font-size: .875rem; font-weight: 600; overflow-wrap: anywhere; }
+.share-member-text small { color: var(--mute); font-size: .75rem; overflow-wrap: anywhere; }
+.share-role { padding: .1rem .4rem; border-radius: .2rem; background: var(--paper2); font-size: .72rem; font-weight: 700; text-transform: capitalize; }
+
+@media (max-width: 53.75em) {
+  .share-dialog { inset: .5rem 0 auto; inline-size: calc(100vi - 1rem); max-block-size: calc(100dvh - 1rem); }
+  .share-body { max-block-size: calc(100dvh - 9rem); }
+  .share-dialog .btn, .share-dialog input, .share-dialog select { min-block-size: 2.75rem; }
+  .share-link-form label, .share-invite-form label { min-inline-size: 100%; }
+}

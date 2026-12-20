@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { UserSummarySchema } from './auth.js';
 import { BlockSchema } from './blocks.js';
 
 // ---------------------------------------------------------------------------
@@ -12,6 +13,8 @@ export const VersionSnapshotSummarySchema = z.object({
   title: z.string().nullable(),
   blockCount: z.number().int().nonnegative(),
   isAutomatic: z.boolean(),
+  isPreRestore: z.boolean().optional(),
+  author: UserSummarySchema.optional(),
   createdBy: z.string(),
   createdAt: z.string()
 });
@@ -40,3 +43,15 @@ export const CreateVersionRequestSchema = z
   .strict();
 
 export type CreateVersionRequest = z.infer<typeof CreateVersionRequestSchema>;
+
+export const UpdateVersionRequestSchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(1, 'Version title must not be empty')
+      .max(200, 'Version title must be at most 200 characters')
+  })
+  .strict();
+
+export type UpdateVersionRequest = z.infer<typeof UpdateVersionRequestSchema>;

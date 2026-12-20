@@ -7,6 +7,13 @@ import type {
 
 export type { PermissionRevokedReason };
 
+export type AccessRevocationTarget =
+  | { type: 'workspace-user'; workspaceId: string; userId: string }
+  | { type: 'workspace'; workspaceId: string }
+  | { type: 'page'; pageId: string }
+  | { type: 'user'; userId: string }
+  | { type: 'session'; sessionId: string };
+
 export interface BlockAppliedBroadcast extends ServerBlockApplied {
   pageId: string;
   opType?: BlockOperationType;
