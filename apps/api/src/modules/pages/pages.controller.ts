@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { CreatePageRequest, DuplicatePageRequest, UpdatePageRequest } from '@conote/contracts';
+import type { CreatePageRequest, DuplicatePageRequest, ReorderPageRequest, UpdatePageRequest } from '@conote/contracts';
 import { backlinks } from './backlinks.service.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import type { GetPageQuery, ListPagesQuery } from './pages.schema.js';
@@ -10,6 +10,7 @@ import {
   getWorkspacePageTree,
   listWorkspacePages,
   restorePageForUser,
+  reorderPageForUser,
   softDeletePageForUser,
   updatePageForUser
 } from './pages.service.js';
@@ -102,6 +103,25 @@ export async function updatePageHandler(
       success: true,
       data: page
     });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function reorderPageHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    if (!req.user) throw new AppError('Authentication required', 401, 'UNAUTHORIZED');
+
+    const page = await reorderPageForUser(
+      req.params.id,
+      req.user.id,
+      req.body as ReorderPageRequest
+    );
+    res.status(200).json({ success: true, data: page });
   } catch (error) {
     next(error);
   }

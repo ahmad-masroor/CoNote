@@ -4,6 +4,7 @@ import type {
   Page,
   PageTreeNode,
   PaginationMeta,
+  ReorderPageRequest,
   UpdatePageRequest,
   WorkspaceRole
 } from '@conote/contracts';
@@ -283,8 +284,19 @@ export async function listWorkspacePages(
   };
 }
 
+/** Pages owned by database rows. They open from their database, so lists of pages leave them out. */
+export async function getRowPageIds(workspaceId: string): Promise<mongoose.Types.ObjectId[]> {
+  const databaseIds = (await DatabaseModel.find({ workspaceId }).distinct('_id').exec()) as mongoose.Types.ObjectId[];
+  return databaseIds.length
+    ? await DatabaseRowModel.find({ databaseId: { $in: databaseIds }, isDeleted: false, pageId: { $ne: null } })
+        .distinct('pageId')
+        .exec() as mongoose.Types.ObjectId[]
+    : [];
+}
+
 export async function getWorkspacePageTree(workspaceId: string): Promise<PageTreeNode[]> {
-  const pages = await PageModel.find({ workspaceId, isDeleted: false })
+  const rowPages = await getRowPageIds(workspaceId);
+  const pages = await PageModel.find({ workspaceId, isDeleted: false, _id: { $nin: rowPages } })
     .sort({ orderIndex: 1, createdAt: 1 })
     .lean<PageLean[]>()
     .exec();
@@ -351,61 +363,15 @@ export async function updatePageForUser(
     throw new AppError('Cannot update a deleted page; restore it first', 400, 'PAGE_DELETED');
   }
 
-  if (input.parentPageId !== undefined) {
-    if (input.parentPageId === pageId) {
-      throw new AppError('A page cannot be its own parent', 400, 'INVALID_PAGE_HIERARCHY');
-    }
-
-    if (input.parentPageId !== null) {
-      const workspacePages = await PageModel.find({ workspaceId, isDeleted: false })
-        .lean<PageLean[]>()
-        .exec();
-      const pageMap = new Map<string, PageLean>();
-      for (const p of workspacePages) {
-        pageMap.set(String(p._id), p);
-      }
-
-      if (!pageMap.has(input.parentPageId)) {
-        throw new AppError(
-          'Parent page not found in this workspace',
-          404,
-          'PARENT_PAGE_NOT_FOUND'
-        );
-      }
-
-      if (isAncestorInChain(pageMap, pageId, input.parentPageId)) {
-        throw new AppError(
-          'Cannot move a page inside one of its own descendants',
-          400,
-          'PAGE_CYCLE_DETECTED'
-        );
-      }
-
-      const targetParentDepth = getDepthFromRoot(pageMap, input.parentPageId);
-      const subtreeHeight = getSubtreeHeight(workspacePages, pageId);
-      if (targetParentDepth + subtreeHeight > MAX_PAGE_TREE_DEPTH) {
-        throw new AppError(
-          `Maximum page nesting depth (${MAX_PAGE_TREE_DEPTH}) exceeded`,
-          400,
-          'MAX_PAGE_DEPTH_EXCEEDED'
-        );
-      }
-    }
-  }
-
   const updateFields: Partial<{
     title: string;
     icon: string | null;
     coverUrl: string | null;
-    parentPageId: string | null;
-    orderIndex: number;
   }> = {};
 
   if (input.title !== undefined) updateFields.title = input.title.trim();
   if (input.icon !== undefined) updateFields.icon = input.icon;
   if (input.coverUrl !== undefined) updateFields.coverUrl = input.coverUrl;
-  if (input.parentPageId !== undefined) updateFields.parentPageId = input.parentPageId;
-  if (input.orderIndex !== undefined) updateFields.orderIndex = input.orderIndex;
 
   const save = async (session: mongoose.ClientSession | null) => {
     const updated = await PageModel.findByIdAndUpdate(
@@ -439,6 +405,136 @@ export async function updatePageForUser(
     page
   });
   return page;
+}
+
+export async function reorderPageForUser(
+  pageId: string,
+  userId: string,
+  input: ReorderPageRequest
+): Promise<Page> {
+  if (!mongoose.Types.ObjectId.isValid(pageId)) {
+    throw new AppError('Invalid page ID format', 400, 'VALIDATION_ERROR');
+  }
+
+  const existing = await PageModel.findById(pageId).lean<PageLean>().exec();
+  if (!existing) throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+
+  const workspaceId = String(existing.workspaceId);
+  const { workspace } = await assertWorkspaceAccess(
+    workspaceId,
+    userId,
+    WORKSPACE_PERMISSIONS.EDIT_CONTENT
+  );
+  if (workspace.isArchived) {
+    throw new AppError('Cannot reorder pages in an archived workspace', 400, 'WORKSPACE_ARCHIVED');
+  }
+  if (existing.isDeleted) {
+    throw new AppError('Cannot reorder a deleted page; restore it first', 400, 'PAGE_DELETED');
+  }
+
+  const result = await withOptionalTransaction(async (session) => {
+    if (!session || !session.inTransaction()) {
+      throw new AppError(
+        'Page reordering requires MongoDB transaction support',
+        503,
+        'TRANSACTIONS_REQUIRED'
+      );
+    }
+
+    const revision = await WorkspaceModel.updateOne(
+      { _id: workspaceId, isArchived: false },
+      { $inc: { pageTreeRevision: 1 } },
+      { session }
+    ).exec();
+    if (revision.matchedCount !== 1) {
+      throw new AppError('Workspace not found', 404, 'WORKSPACE_NOT_FOUND');
+    }
+
+    const pages = await PageModel.find({ workspaceId, isDeleted: false })
+      .session(session)
+      .lean<PageLean[]>()
+      .exec();
+    const pageMap = new Map(pages.map((page) => [String(page._id), page]));
+    const moving = pageMap.get(pageId);
+    if (!moving) throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+
+    if (input.parentPageId !== null) {
+      if (!pageMap.has(input.parentPageId)) {
+        throw new AppError('Parent page not found in this workspace', 404, 'PARENT_PAGE_NOT_FOUND');
+      }
+      if (isAncestorInChain(pageMap, pageId, input.parentPageId)) {
+        throw new AppError(
+          'Cannot move a page inside one of its own descendants',
+          400,
+          'PAGE_CYCLE_DETECTED'
+        );
+      }
+      const targetParentDepth = getDepthFromRoot(pageMap, input.parentPageId);
+      const subtreeHeight = getSubtreeHeight(pages, pageId);
+      if (targetParentDepth + subtreeHeight > MAX_PAGE_TREE_DEPTH) {
+        throw new AppError(
+          `Maximum page nesting depth (${MAX_PAGE_TREE_DEPTH}) exceeded`,
+          400,
+          'MAX_PAGE_DEPTH_EXCEEDED'
+        );
+      }
+    }
+
+    const oldParentId = moving.parentPageId ? String(moving.parentPageId) : null;
+    const oldSiblings = pages
+      .filter((page) =>
+        page.parentPageId ? String(page.parentPageId) === oldParentId : oldParentId === null
+      )
+      .sort(comparePages);
+    const oldIndex = oldSiblings.findIndex((page) => String(page._id) === pageId);
+    if (oldIndex < 0) throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+    oldSiblings.splice(oldIndex, 1);
+
+    const destinationParentId = input.parentPageId;
+    const destinationSiblings = oldParentId === destinationParentId
+      ? oldSiblings
+      : pages
+          .filter((page) => page.parentPageId
+            ? String(page.parentPageId) === destinationParentId
+            : destinationParentId === null)
+          .sort(comparePages);
+
+    if (input.orderIndex > destinationSiblings.length) {
+      throw new AppError('orderIndex must be within the destination sibling range', 400, 'INVALID_ORDER_INDEX');
+    }
+    destinationSiblings.splice(input.orderIndex, 0, moving);
+
+    const finalGroups = oldParentId === destinationParentId
+      ? [[destinationParentId, destinationSiblings] as const]
+      : [[oldParentId, oldSiblings] as const, [destinationParentId, destinationSiblings] as const];
+
+    for (const [parentId, siblings] of finalGroups) {
+      for (const [index, sibling] of siblings.entries()) {
+        if (
+          String(sibling._id) === pageId &&
+          String(sibling.parentPageId ?? '') === String(parentId ?? '') &&
+          sibling.orderIndex === index
+        ) {
+          continue;
+        }
+        await PageModel.updateOne(
+          { _id: sibling._id, workspaceId, isDeleted: false },
+          { $set: { parentPageId: parentId, orderIndex: index } },
+          { session }
+        ).exec();
+      }
+    }
+
+    const updated = await PageModel.findById(pageId).session(session).lean<PageLean>().exec();
+    if (!updated) throw new AppError('Page not found', 404, 'PAGE_NOT_FOUND');
+    return toPageDto(updated);
+  });
+
+  getRealtimeBroadcaster().emitWorkspaceEvent(workspaceId, 'server:page_updated', {
+    workspaceId,
+    page: result
+  });
+  return result;
 }
 
 export async function softDeletePageForUser(

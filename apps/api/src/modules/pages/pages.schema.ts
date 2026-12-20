@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CreatePageRequestSchema, PaginationQuerySchema } from '@conote/contracts';
+import { CreatePageRequestSchema, PaginationQuerySchema, ReorderPageRequestSchema } from '@conote/contracts';
 
 export {
   DuplicatePageRequestSchema,
@@ -37,6 +37,8 @@ export const CreatePageBodySchema = CreatePageRequestSchema.extend({
   parentPageId: NullableObjectIdSchema
 }).strict();
 
+export const ReorderPageBodySchema = ReorderPageRequestSchema;
+
 export const UpdatePageBodySchema = z
   .object({
     title: z
@@ -45,7 +47,6 @@ export const UpdatePageBodySchema = z
       .min(1, 'Page title must not be empty')
       .max(200, 'Page title must be at most 200 characters')
       .optional(),
-    parentPageId: NullableObjectIdSchema,
     icon: z
       .string()
       .trim()
@@ -59,11 +60,7 @@ export const UpdatePageBodySchema = z
   .strict()
   .refine(
     (data) =>
-      data.title !== undefined ||
-      data.parentPageId !== undefined ||
-      data.icon !== undefined ||
-      data.coverUrl !== undefined ||
-      data.orderIndex !== undefined,
+      data.title !== undefined || data.icon !== undefined || data.coverUrl !== undefined,
     { message: 'At least one page field must be provided' }
   );
 
