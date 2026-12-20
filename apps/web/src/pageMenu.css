@@ -13,11 +13,20 @@
 .duplicate-check input { accent-color: var(--accent); inline-size: 1.05rem; block-size: 1.05rem; }
 .duplicate-hint { margin: 0; color: var(--mute); font-size: .8125rem; }
 .duplicate-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
+.study-dialog { position: fixed; inset: clamp(1rem, 10dvh, 5rem) 0 auto; margin: 0 auto; inline-size: min(34rem, calc(100vi - 1.5rem)); max-inline-size: none; padding: 0; background: var(--paper); color: var(--ink); border: 1px solid var(--control); border-radius: .6rem; overflow: hidden; }
+.study-dialog > p { margin: 1rem 1.15rem; }
+.study-review { display: grid; gap: .75rem; padding: 1rem 1.15rem 1.2rem; }
+.study-progress { margin: 0; color: var(--mute); font-size: .82rem; }
+.study-card { display: grid; gap: .65rem; min-block-size: 12rem; align-content: center; padding: 1.2rem; border: 1.5px solid var(--ink); border-radius: .4rem; background: var(--sheet); color: var(--ink); text-align: start; box-shadow: .3rem .3rem 0 var(--ink); }
+.study-card > span:nth-child(2) { font: 500 1.25rem/1.5 var(--serif); overflow-wrap: anywhere; }
+.study-card small { color: var(--mute); }
+.study-empty { color: var(--mute); line-height: 1.5; }
 
 @media (max-width: 53.75em) {
   .page-menu-dropdown { position: fixed; inset: auto .5rem .5rem .5rem; inline-size: auto; }
   .page-menu-dropdown button { min-block-size: 2.75rem; }
   .duplicate-dialog .btn { min-block-size: 2.75rem; }
+  .study-dialog .btn { min-block-size: 2.75rem; }
 }
 .page-appearance-dialog { position: fixed; inset: clamp(1rem, 10dvh, 5rem) 0 auto; margin: 0 auto; inline-size: min(32rem, calc(100vi - 1.5rem)); max-inline-size: none; padding: 0; background: var(--paper); color: var(--ink); border: 1px solid var(--control); border-radius: .6rem; overflow: hidden; }
 .page-appearance-dialog .duplicate-head { padding: .9rem 1rem .6rem; }

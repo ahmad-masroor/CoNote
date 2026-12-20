@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type {
+  Block,
   DuplicatePageResponse,
   ExportPageJsonData,
   Page,
@@ -13,6 +14,7 @@ import ShareDialog from './ShareDialog';
 import { Dialog, Icon } from './workspaceUI';
 import './pageMenu.css';
 import type { PageDisplayPreferences } from './pageDisplayPreferences';
+import { buildFlashcards } from './studyTools';
 
 function safeFileName(title: string): string {
   const cleaned = title
@@ -76,6 +78,12 @@ export default function PageMenu({
   const [appearanceBusy, setAppearanceBusy] = useState(false);
   const [appearanceError, setAppearanceError] = useState('');
   const [exporting, setExporting] = useState<'markdown' | 'json' | null>(null);
+  const [studyOpen, setStudyOpen] = useState(false);
+  const [studyCards, setStudyCards] = useState<ReturnType<typeof buildFlashcards>>([]);
+  const [studyIndex, setStudyIndex] = useState(0);
+  const [studyFlipped, setStudyFlipped] = useState(false);
+  const [studyLoading, setStudyLoading] = useState(false);
+  const [studyError, setStudyError] = useState('');
   const wrapRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
@@ -178,6 +186,24 @@ export default function PageMenu({
     }
   }
 
+  async function openStudyMode() {
+    setMenuOpen(false);
+    setStudyOpen(true);
+    setStudyLoading(true);
+    setStudyError('');
+    setStudyCards([]);
+    setStudyIndex(0);
+    setStudyFlipped(false);
+    try {
+      const blocks = await api.get<Block[]>(`/pages/${pageId}/blocks`);
+      setStudyCards(buildFlashcards(blocks));
+    } catch (error) {
+      setStudyError((error as Error).message || 'Could not load this page for review.');
+    } finally {
+      setStudyLoading(false);
+    }
+  }
+
   return (
     <div className="page-menu-wrap" ref={wrapRef}>
       <button
@@ -206,6 +232,7 @@ export default function PageMenu({
           >
             Share…
           </button>
+          <button type="button" role="menuitem" onClick={() => void openStudyMode()}>Study this page</button>
           <button type="button" role="menuitem" disabled={exporting !== null} onClick={() => void exportMarkdown()}>
             {exporting === 'markdown' ? 'Exporting Markdown…' : 'Export as Markdown'}
           </button>
@@ -256,6 +283,25 @@ export default function PageMenu({
         open={shareOpen}
         onClose={() => setShareOpen(false)}
       />
+
+      <Dialog className="study-dialog" open={studyOpen} onDismiss={() => setStudyOpen(false)} aria-labelledby="study-heading">
+        <div className="duplicate-head">
+          <div><p className="eyebrow">Local review</p><h2 id="study-heading">Study: {pageTitle}</h2></div>
+          <button type="button" className="icon-button" data-dialog-focus aria-label="Close study mode" onClick={() => setStudyOpen(false)}><Icon name="close" /></button>
+        </div>
+        {studyLoading ? <p role="status">Preparing flashcards…</p> : studyError ? <p className="err" role="alert">{studyError}</p> : studyCards.length ? <div className="study-review">
+          <p className="study-progress" aria-live="polite">Card {studyIndex + 1} of {studyCards.length}</p>
+          <button type="button" className="study-card" aria-label={studyFlipped ? 'Show question' : 'Show answer'} onClick={() => setStudyFlipped(value => !value)}>
+            <span className="eyebrow">{studyFlipped ? 'Answer' : 'Question'}</span>
+            <span>{studyFlipped ? studyCards[studyIndex].answer : studyCards[studyIndex].question}</span>
+            <small>Activate to flip</small>
+          </button>
+          <div className="duplicate-actions">
+            <button type="button" className="btn ghost" disabled={studyIndex === 0} onClick={() => { setStudyIndex(index => index - 1); setStudyFlipped(false); }}>Previous</button>
+            <button type="button" className="btn dark" disabled={studyIndex === studyCards.length - 1} onClick={() => { setStudyIndex(index => index + 1); setStudyFlipped(false); }}>Next</button>
+          </div>
+        </div> : <p className="study-empty">Add heading blocks followed by text or code blocks to make flashcards. This review uses saved page content and does not change it.</p>}
+      </Dialog>
 
       <Dialog
         className="page-appearance-dialog"
