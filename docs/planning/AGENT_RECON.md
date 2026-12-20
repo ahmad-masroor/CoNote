@@ -237,3 +237,55 @@ Base prefix: `/api/v1`. "UI" = exists in `apps/web` before this Phase 0 branch; 
 - `docs(agents)` commit updating the outdated frontend rule in `AGENTS.md`.
 - `feat(web)` hash route table (`apps/web/src/route.ts`, `route.test.ts`) covering `/`, `/p/:id`, `/db/:id`, `/db/:id/v/:viewId`, `/import`, `/members`, `/trash`, `/notifications`, `/settings`, public `/s/:token`, plus 404 fallback; wired into `App.tsx` with the existing unsaved-changes guard, a public-share signed-out branch, and placeholder views for routes whose features arrive in later phases.
 - `feat(web)` global app shell: `ToastProvider`/`useToast` with capped aria-live stack (`toastQueue.ts` + tests), `ErrorBoundary`, `Skeleton`, `EmptyState` (`appShell.tsx`), styles in `styles.css`, reduced-motion handling for skeletons, and existing loading/empty states migrated where it fit.
+
+---
+
+## Current-branch recheck (2026-12-20)
+
+The original Phase 0 report above was written against an earlier checkout. Current source of truth: local `final-features` tracking `origin/final-features` at `83df345`. The untracked `.commandcode/` directory was left untouched; `.env` was not read or staged.
+
+### Baseline
+
+- `AGENTS.md` already has the requested React 18 + TypeScript + Vite architecture rule; no duplicate change was needed.
+- `npm ci`: passed (329 packages installed). The first sandboxed run hit an npm cache/log failure; the install succeeded with normal cache/registry access.
+- `npm run build`: passed. Vite printed removable PURE-comment warnings from installed Zod source. Main JS is about 396 kB uncompressed; database/editor/KaTeX are split into chunks.
+- `npm run typecheck`: passed after `npm run build` generated current contract declarations. Running typecheck first fails because it reads stale `packages/contracts/dist`; consider making typecheck build contracts first.
+- `npm test`: passed, 117 API and 44 web tests (161 total).
+- Integration tests were not run: `mongod` resolves to a local mock wrapper, not a MongoDB server binary, and Docker's daemon pipe is inaccessible in this sandbox. Replica-set integration remains unverified here.
+
+### Phase 4 verification
+
+The claim that Phase 4 is implemented is supported by `docs/features/PHASE_4_EDITOR.md`, commits, contracts, and code. Delivered surface includes rich editing with legacy fallback, toggle/table/image/file/bookmark/embed/equation/columns/page-link/TOC/database-view blocks, GridFS uploads (5 MiB limit), links/backlinks, Markdown round-trips, block actions/list indentation, and locally bundled KaTeX. It is implemented but pending integration and two-browser/manual accessibility verification. The feature note does not prove full coverage of collaborative undo/redo, rich HTML paste, inline equation/date UX, or the keyboard/screen-reader/responsive audit.
+
+### Current API route families and web coverage
+
+Base prefix is `/api/v1`; route mounts are in `apps/api/src/app.ts`.
+
+| Route family | Methods and route suffixes | UI coverage |
+|---|---|---|
+| Health | `GET /health/*`, `/api/v1/health/*`, `/api/v1/ready` | Operational only |
+| Auth | `POST /auth/register`, `/login`, `/refresh`, `/logout`, `/logout-all`; `GET /auth/me`, `/sessions`; `DELETE /auth/sessions/:sessionId` | Auth flow yes; session list/revoke and logout-all no |
+| Users | `GET/PATCH /users/me` | Profile settings absent |
+| Workspace/members | Workspace `POST/GET /workspaces`, `GET/PATCH/DELETE /workspaces/:id`; members `GET/POST /workspaces/:id/members`, `PATCH/DELETE /workspaces/:id/members/:userId` | Switch/create and members list/invite/remove; workspace settings and role-change UI incomplete |
+| Pages | `GET/POST /workspaces/:id/pages`, `GET /workspaces/:id/page-tree`; `GET/PATCH/DELETE /pages/:id`; `POST /pages/:id/restore`, `/duplicate`; `GET /pages/:id/access`, `/backlinks` | Core tree/page, duplicate, access/share, backlinks yes; icon/cover, favorites/recents, tree drag/reorder absent |
+| Blocks/files | `GET/POST /pages/:id/blocks`, `GET /pages/:id/blocks/capabilities`, `POST /pages/:id/blocks/batch`; `PATCH/DELETE /blocks/:id`, `POST /blocks/:id/move`; `POST /pages/:id/files`, `GET /pages/:id/files/:fileId` | Rich/legacy editor and attachment controls |
+| Collaboration | `POST /pages/:id/yjs-ticket`; `GET/POST /blocks/:id/comments`; `GET /pages/:id/comments`; `GET /workspaces/:id/comments/unresolved-counts`; `PATCH/DELETE /comments/:id` | Comments, mentions, counts and live UI |
+| History/export/import | Page versions `GET/POST /pages/:id/versions`, `GET /versions/:id`, `PATCH /versions/:id`, restore `POST /pages/:id/versions/:versionId/restore`; `GET /pages/:id/export`; `POST /pages/:id/import-ai-chat`, `/import-markdown` | UI exists for all; export is Markdown/JSON and print-to-PDF |
+| Sharing/trash | Share links `POST/GET /pages/:id/share-links`, `GET /pages/:id/access`, `GET /share-links/:token`, `DELETE /share-links/:id`, `POST /share-links/:token/duplicate`; trash `GET /workspaces/:id/trash`, `DELETE /pages/:id/permanent`, `DELETE /workspaces/:id/trash` | Share/public read-only/duplicate/trash UI exists |
+| Notifications/search | Notifications `GET /notifications`, `PATCH /notifications/:id/read`, `POST /notifications/read-all`; search `GET /workspaces/:id/search` | Bell/full notifications page and search dialog |
+| Databases | Workspace `GET/POST /workspaces/:id/databases`; `GET/PATCH/DELETE /databases/:id`; `GET /databases/:id/rows/:rowId`; `POST /databases/:id/restore`; `DELETE /databases/:id/permanent`; rows `POST /databases/:id/rows`, `PATCH/DELETE /databases/:id/rows/:rowId`; views `POST /databases/:id/views`, `PATCH/DELETE /databases/:id/views/:viewId` | Typed properties and table/board/calendar/gallery/list/chart, filters/sorts/grouping, row pages and client-side CSV import/export UI present. API emits `server:database_updated`; row/database mutations check versions. Integration tests exist in `apps/api/src/integration/databases.integration.test.ts`; confirm this suite and docs during Phase 7. Relation/rollup/templates are stretch work. |
+| Chat integration | `POST /integrations/chats/import` | No; current Import UI uses page-scoped import endpoints |
+
+Socket.IO is active for collaboration, comments, versions, page/workspace changes, trash and notifications. `/yjs/<pageId>` is ticket-authenticated awareness/cursor state, not document CRDT sync.
+
+### Remaining stages
+
+- **Phase 5:** favorites/recents; page icon/cover/full-width/font/last editor; page-tree drag/reorder and persisted collapse; breadcrumbs; workspace templates; command palette actions and shortcut help; dark mode; profile/workspace/member settings; pending invite lifecycle; onboarding. `/settings` is currently a routed placeholder. Existing-account-only invites have no email/token lifecycle.
+- **Phase 6:** imported-content provenance/transcript/review/dedupe and real provider fixtures; Notion/Markdown ZIP import/report; extractive key takeaways and study tools; activity log; offline PWA. Keep any LLM off by default and defer provider choice.
+- **Phase 7:** complete authorization matrix and denied-path tests; upload/share abuse tests; XSS/CSP review; accessibility/phone checks; large-page/database performance and index review; final error/empty states; changelog, README and screenshot checklist; deployment/docs reconciliation. `docs/security/STAGE5_AUDIT.md` is not proof this branch has a release-complete audit.
+
+### Drift and recommended ordering
+
+- `CONTRIBUTING.md`, `CONOTE_MASTER_DOCUMENTATION.md`, `docs/ARCHITECTURE.md`, `docs/REPOSITORY_STRUCTURE.md`, `docs/planning/FRONTEND_UPGRADE_BACKLOG.md` and early sections of `ROADMAP.md` still describe the retired vanilla client or pre-feature stages. Phase feature notes are newer.
+- The brief's `SameSite=None` mismatch is already fixed in both `render.yaml` and `docs/deployment/DEPLOYMENT.md` (`lax`, allow-none false). Sibling subdomains still need to be same-site and `CLIENT_ORIGIN` exact.
+- Recommended implementation order: Phase 5 settings/navigation and page/workspace polish; Phase 6 import provenance, activity, offline shell and non-LLM study tools; Phase 7 security/accessibility/performance/docs. Use existing controls/tokens and SVG charts; avoid dependencies. Defer Playwright absent approval. Start each phase branch from the preceding phase, with `feature/phase-5-polish` created from `final-features`; do not push.
