@@ -18,6 +18,7 @@ import { readSidebarPreferences, recordRecentPage, toggleId, writeSidebarPrefere
 import PageBreadcrumbs from './PageBreadcrumbs';
 import { findPageContext } from './pageContext';
 import { getPageTemplate, PAGE_TEMPLATES } from './pageTemplates';
+import { selectTurns, toggleSelectedIndex } from './importReview';
 
 const DatabasePage = lazy(() => import('./DatabasePage'));
 const go = p => { location.hash = p; };
@@ -254,18 +255,21 @@ function Import({ tree }) {
   const pages = flat(tree);
   const [text, setText] = useState(''), [name, setName] = useState(''), [src, setSrc] = useState('chatgpt'), [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const [selection, setSelection] = useState<number[] | null>(null);
   const md = /\.(md|markdown)$/i.test(name);
   const json = (() => { if (!/\.json$/i.test(name)) return null; try { return JSON.parse(text); } catch { return null; } })();
   const turns = md || json ? [] : parse(text);
+  const selectedIndices = selection ?? turns.map((_, index) => index);
+  const selectedTurns = selectTurns(turns, selection);
   const ready = md ? text.trim() : json || turns.length;
   const pid = target || pages[0]?.id;
   const step = busy ? 3 : ready ? 2 : 1;
-  const file = async e => { const f = e.target.files[0]; if (f) { setName(f.name); setText(await f.text()); } };
+  const file = async e => { const f = e.target.files[0]; if (f) { setName(f.name); setSelection(null); setText(await f.text()); } };
   const submit = async () => {
     setBusy(true); setErr('');
     try {
       if (md) await api.post(`/pages/${pid}/import-markdown`, { content: text, fileName: name });
-      else await api.post(`/pages/${pid}/import-ai-chat`, { sourceType: src, fileName: name || 'pasted-chat.json', data: json || { messages: turns } });
+      else await api.post(`/pages/${pid}/import-ai-chat`, { sourceType: src, fileName: name || 'pasted-chat.json', data: json || { messages: selectedTurns } });
       go(`/p/${pid}`);
     } catch (e) { setErr(e.message); }
     setBusy(false);
@@ -280,15 +284,22 @@ function Import({ tree }) {
       <div className="split">
         <div className="card">
           <label>Source<select value={src} onChange={e => setSrc(e.target.value)}><option value="chatgpt">ChatGPT</option><option value="claude">Claude</option><option value="gemini">Gemini</option></select></label>
-          <label>Transcript<textarea rows={9} value={text} onChange={e => { setText(e.target.value); setName(''); }} placeholder={'You: How does WebSocket presence work?\nAssistant: Presence is temporary state…'} /></label>
+          <label>Transcript<textarea rows={9} value={text} onChange={e => { setText(e.target.value); setName(''); setSelection(null); }} placeholder={'You: How does WebSocket presence work?\nAssistant: Presence is temporary state…'} /></label>
           <label>Or upload a file (.json or .md)<input type="file" accept=".json,.md,.markdown,.txt" onChange={file} /></label>
+          {turns.length > 0 && <fieldset className="import-review">
+            <legend>Review messages ({selectedTurns.length} of {turns.length} selected)</legend>
+            <div className="import-review-actions"><button type="button" className="link" onClick={() => setSelection(turns.map((_, index) => index))}>Select all</button><button type="button" className="link" onClick={() => setSelection([])}>Clear</button></div>
+            <div className="import-review-list">{turns.map((turn, index) => <label key={index}><input type="checkbox" checked={selectedIndices.includes(index)} onChange={() => setSelection(current => {
+              return toggleSelectedIndex(current ?? turns.map((_, itemIndex) => itemIndex), index, turns.length);
+            })} /><span><b>{turn.role === 'user' ? 'You' : src}</b> {turn.content.slice(0, 240)}{turn.content.length > 240 ? '…' : ''}</span></label>)}</div>
+          </fieldset>}
           <label>Add to page<select value={pid || ''} onChange={e => setTarget(e.target.value)}>{pages.map(p => <option key={p.id} value={p.id}>{[...p.trail, p.title].join(' / ')}</option>)}</select></label>
           {err && <p className="err" role="alert">{err}</p>}
-          <button className="btn orange" disabled={!ready || !pid || busy} onClick={submit}>{busy ? 'Adding…' : 'Add to page'}</button>
+          <button className="btn orange" disabled={!ready || !pid || busy || (turns.length > 0 && selectedTurns.length === 0)} onClick={submit}>{busy ? 'Adding…' : 'Add to page'}</button>
           {!pages.length && <p className="dim">Make a page first, then import into it.</p>}
         </div>
         <aside className="preview"><span className="tag">{md ? 'Markdown' : src} import</span><h3>{ready ? first : 'Nothing to review yet'}</h3>
-          <p>{ready ? (turns.length ? `${turns.length} messages found` : 'File ready to import') : 'Paste a transcript to see what your team gets.'}</p></aside>
+          <p>{ready ? (turns.length ? `${selectedTurns.length} of ${turns.length} messages selected` : 'File ready to import') : 'Paste a transcript to see what your team gets.'}</p></aside>
       </div>
     </section>
   );
