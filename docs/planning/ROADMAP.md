@@ -93,8 +93,6 @@ Typed databases, six shared views, row pages, CSV and Markdown export, CSV impor
 
 The current upgrade plan uses phase 4 for editor extensions. See PHASE_4_EDITOR.md for the rich blocks, attachments and links. See PHASE_3_DATABASES.md for phase 3. Historical sprint numbers above refer to the original backend plan.
 
-## Current final-features branch status (2026-12-20)
+## Current final-features branch status (2026-12-21)
 
-Phase 5 has partial UI delivery: profile/workspace settings, membership role controls, theme modes, command palette actions, page icon/cover controls, page display preferences, keyboard shortcut help, local sidebar favorites/recents/collapse persistence, breadcrumbs, four built-in templates, and local user/workspace-scoped saved templates. Phase 5 remains incomplete; page-tree drag/reorder, server-synced preferences/templates, onboarding, invite lifecycle polish, and the accessibility walkthrough are still outstanding.
-
-Phase 6 has partial differentiators: extractive takeaways, read-only local flashcard review, pasted-transcript message selection, and page import provenance. Phase 7 has Vercel security headers and a release checklist, but its full route/security, accessibility, realtime, and performance audits are incomplete. The non-LLM decision and no-Playwright decision are recorded in ADR-008. See `docs/features/PHASE_5_7_STATUS.md` for the remaining items and current verification results.
+Phases 5 and 6 are implemented. Remaining work is validation against real provider exports, a manual screen-reader pass, checks on the deployed Vercel origin, and release screenshots. Phase 7 has a route authorization matrix, route-level code splitting, automated accessibility scans in both themes, performance measurements for large pages and databases, and a three-account browser walkthrough. The non-LLM decision and no-Playwright decision are recorded in ADR-008. See `docs/features/PHASE_5_7_STATUS.md`.
