@@ -14,6 +14,7 @@ import { matchRoute, type RouteMatch } from './route';
 import { Dialog, Icon } from './workspaceUI';
 import { filterCommandItems } from './commandPalette';
 import { applyTheme } from './theme';
+import { readSidebarPreferences, recordRecentPage, toggleId, writeSidebarPreferences } from './sidebarPreferences';
 
 const DatabasePage = lazy(() => import('./DatabasePage'));
 const go = p => { location.hash = p; };
@@ -126,10 +127,11 @@ function SignedOutView({ onAuth }: { onAuth: (user: UserSummary) => void }) {
   );
 }
 
-function PageNode({ n, depth, active, closed, toggle, add, follow, commentCounts }: {
+function PageNode({ n, depth, active, closed, toggle, add, follow, commentCounts, favorite, favoriteIds, toggleFavorite }: {
   n: PageTreeNode; depth: number; active: string | null; closed: Set<string>;
   toggle: (id: string) => void; add?: (id: string) => void; follow: FollowLink;
   commentCounts: Record<string, number>;
+  favorite: boolean; favoriteIds: string[]; toggleFavorite: (id: string) => void;
 }) {
   const children = n.children ?? [];
   const expanded = !closed.has(n.id);
@@ -144,10 +146,11 @@ function PageNode({ n, depth, active, closed, toggle, add, follow, commentCounts
         {n.title}
         {openComments > 0 && <span className="count-badge sidebar-comment-badge" title={`${openComments} open comment ${openComments === 1 ? 'thread' : 'threads'}`}>{openComments}<span className="sr-only"> open comment threads</span></span>}
       </a>
+      <button className="icon-button favorite-toggle" onClick={() => toggleFavorite(n.id)} aria-label={`${favorite ? 'Remove' : 'Add'} ${n.title} ${favorite ? 'from' : 'to'} favorites`} title={favorite ? 'Remove favorite' : 'Add favorite'}>{favorite ? '★' : '☆'}</button>
       {add && <button className="icon-button node-add" title="Add subpage" aria-label={`Add subpage to ${n.title}`} onClick={() => add(n.id)}><Icon name="plus" /></button>}
     </div>
     {children.length > 0 && <ul id={branchId} hidden={!expanded}>
-      {expanded && children.map(child => <PageNode key={child.id} n={child} depth={depth + 1} {...{ active, closed, toggle, add, follow, commentCounts }} />)}
+      {expanded && children.map(child => <PageNode key={child.id} n={child} depth={depth + 1} {...{ active, closed, toggle, add, follow, commentCounts, favoriteIds, toggleFavorite }} favorite={favoriteIds.includes(child.id)} />)}
     </ul>}
   </li>;
 }
@@ -295,6 +298,8 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
   const [pageScope, setPageScope] = useState<{ pageId: string; workspaceId?: string; title?: string; error?: string } | null>(null);
   const [pageAttempt, retryPage] = useState(0);
   const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [favoritePageIds, setFavoritePageIds] = useState<string[]>([]);
+  const [recentPageIds, setRecentPageIds] = useState<string[]>([]);
   const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
   const notify = useToast();
   const [narrow, setNarrow] = useState(() => matchMedia(NARROW_VIEW).matches);
@@ -351,6 +356,25 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
   const hasWorkspaces = workspaces !== null;
   const viewTitle = pageId ? linkedPage?.title || route.title : route.title;
   const drawerOpen = narrow && overlay === 'navigation';
+
+  useEffect(() => {
+    if (!workspaceId) return;
+    const preferences = readSidebarPreferences(user.id, workspaceId);
+    setClosed(new Set(preferences.collapsedPageIds));
+    setFavoritePageIds(preferences.favoritePageIds);
+    setRecentPageIds(preferences.recentPageIds);
+  }, [user.id, workspaceId]);
+
+  useEffect(() => {
+    if (!pageId || !workspaceId || linkedPage?.workspaceId !== workspaceId) return;
+    setRecentPageIds(current => {
+      const next = recordRecentPage(current, pageId);
+      writeSidebarPreferences(user.id, workspaceId, {
+        ...readSidebarPreferences(user.id, workspaceId), recentPageIds: next
+      });
+      return next;
+    });
+  }, [pageId, workspaceId, linkedPage?.workspaceId, user.id]);
 
   useEffect(() => {
     const breakpoint = matchMedia(NARROW_VIEW);
@@ -455,7 +479,6 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
     const events = ['created', 'updated', 'deleted', 'restored'].map(x => `server:page_${x}`);
     treeLoader.current = load;
     setTreeView({ workspaceId });
-    setClosed(new Set());
     socket.on('connect', join);
     socket.on('server:permission_revoked', revoke);
     socket.on('server:comment_counts_updated', updateCommentCounts);
@@ -482,7 +505,20 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
     addEventListener('keydown', k); return () => removeEventListener('keydown', k);
   }, [workspaceId]);
 
-  const toggle = id => setClosed(c => { const n = new Set(c); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const toggle = (id: string) => setClosed(current => {
+    const next = toggleId([...current], id);
+    if (workspaceId) writeSidebarPreferences(user.id, workspaceId, {
+      ...readSidebarPreferences(user.id, workspaceId), collapsedPageIds: next
+    });
+    return new Set(next);
+  });
+  const toggleFavorite = (id: string) => setFavoritePageIds(current => {
+    const next = toggleId(current, id);
+    if (workspaceId) writeSidebarPreferences(user.id, workspaceId, {
+      ...readSidebarPreferences(user.id, workspaceId), favoritePageIds: next
+    });
+    return next;
+  });
   const chooseWorkspace = (id: string) => {
     if (id === workspaceId || !confirmLeave(dirty)) return;
     dirty.current = false;
@@ -566,9 +602,19 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
     <nav className="page-nav" aria-labelledby="page-nav-heading">
       <div className="sec"><h2 id="page-nav-heading">Pages</h2>{canEdit && <button className="icon-button" onClick={() => newPage(null)} title="Add page" aria-label="Add page"><Icon name="plus" /></button>}</div>
       <div className="tree">
+        {(() => {
+          const allPages = flat(tree);
+          const byId = new Map(allPages.map(page => [page.id, page]));
+          const favorites = favoritePageIds.map(id => byId.get(id)).filter((page): page is Flat => !!page);
+          const recents = recentPageIds.map(id => byId.get(id)).filter((page): page is Flat => !!page);
+          return <>
+            {favorites.length > 0 && <section className="sidebar-shortlist" aria-label="Favorites"><h2>Favorites</h2><ul>{favorites.map(page => <li key={page.id}><a href={`#/p/${page.id}`} onClick={follow} aria-current={pageId === page.id ? 'page' : undefined}><span aria-hidden="true">★</span><span>{page.title}</span></a><button className="icon-button" onClick={() => toggleFavorite(page.id)} aria-label={`Remove ${page.title} from favorites`} title="Remove from favorites">×</button></li>)}</ul></section>}
+            {recents.length > 0 && <section className="sidebar-shortlist" aria-label="Recent pages"><h2>Recent</h2><ul>{recents.map(page => <li key={page.id}><a href={`#/p/${page.id}`} onClick={follow} aria-current={pageId === page.id ? 'page' : undefined}><span aria-hidden="true">◷</span><span>{page.title}</span></a><button className="icon-button favorite-toggle" onClick={() => toggleFavorite(page.id)} aria-label={`${favoritePageIds.includes(page.id) ? 'Remove' : 'Add'} ${page.title} ${favoritePageIds.includes(page.id) ? 'from' : 'to'} favorites`} title={favoritePageIds.includes(page.id) ? 'Remove favorite' : 'Add favorite'}>{favoritePageIds.includes(page.id) ? '★' : '☆'}</button></li>)}</ul></section>}
+          </>;
+        })()}
         <div className="sec"><h2>Databases</h2>{canEdit && <button className="icon-button" onClick={newDatabase} aria-label="New database"><Icon name="plus" /></button>}</div>
         {databases.filter(db => db.workspaceId === workspaceId).map(db => <a className="db-nav" key={db.id} href={'#/db/'+db.id} aria-current={route.params.id === db.id ? 'page' : undefined} onClick={follow}>▦ {db.name}</a>)}
-        {tree.length > 0 && <ul>{tree.map(n => <PageNode key={n.id} n={n} depth={0} active={pageId} {...{ closed, toggle, follow, commentCounts }} add={canEdit ? newPage : undefined} />)}</ul>}
+        {tree.length > 0 && <ul>{tree.map(n => <PageNode key={n.id} n={n} depth={0} active={pageId} {...{ closed, toggle, follow, commentCounts, toggleFavorite, favoriteIds: favoritePageIds }} favorite={favoritePageIds.includes(n.id)} add={canEdit ? newPage : undefined} />)}</ul>}
         {ws && !tree.length && <p className="tree-status" role="status">{currentTree?.pages ? 'No pages yet.' : currentTree?.error ? 'Could not load pages.' : 'Loading pages...'}</p>}
         {currentTree?.error && <button className="link" onClick={() => { void treeLoader.current?.(); }}>Retry pages</button>}
       </div>
