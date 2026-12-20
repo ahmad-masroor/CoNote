@@ -1,8 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { Workspace, WorkspaceMember } from '@conote/contracts';
+import type { Workspace, WorkspaceMember, WorkspaceRole } from '@conote/contracts';
 import { api } from './api';
+import { canChangeMemberRole, canRemoveMember, roleChoices } from './membersLogic';
+import './members.css';
 
-export default function Members({ workspace }: { workspace: Workspace }) {
+export default function Members({ workspace, currentUserId }: { workspace: Workspace; currentUserId: string }) {
   const [members, setMembers] = useState<WorkspaceMember[] | null>(null);
   const [loadError, setLoadError] = useState(''), [attempt, retry] = useState(0);
   const [email, setEmail] = useState(''), [role, setRole] = useState<'member' | 'guest'>('member');
@@ -41,6 +43,40 @@ export default function Members({ workspace }: { workspace: Workspace }) {
     }
   }
 
+  async function changeRole(member: WorkspaceMember, nextRole: WorkspaceRole) {
+    if (!canChangeMemberRole(workspace.role, member.role, currentUserId, member.userId, workspace.isArchived) || nextRole === member.role) return;
+    setBusy(true);
+    setFeedback(undefined);
+    try {
+      const updated = await api.patch<WorkspaceMember>(`${path}/${member.userId}`, { role: nextRole });
+      setMembers(list => list?.map(item => item.id === updated.id ? updated : item) ?? [updated]);
+      setFeedback({ error: false, text: `${updated.user?.fullName || 'Member'} is now ${updated.role}.` });
+    } catch (error) {
+      setFeedback({ error: true, text: error.message || 'Could not change this member role.' });
+      retry(value => value + 1);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeMember(member: WorkspaceMember) {
+    if (!canRemoveMember(workspace.role, member.role, currentUserId, member.userId, workspace.isArchived)) return;
+    const label = member.user?.fullName || member.user?.email || 'this member';
+    if (!window.confirm(member.userId === currentUserId ? 'Leave this workspace?' : `Remove ${label} from this workspace?`)) return;
+    setBusy(true);
+    setFeedback(undefined);
+    try {
+      await api.del(`${path}/${member.userId}`);
+      setMembers(list => list?.filter(item => item.id !== member.id) ?? []);
+      setFeedback({ error: false, text: member.userId === currentUserId ? 'You left the workspace.' : `${label} was removed.` });
+    } catch (error) {
+      setFeedback({ error: true, text: error.message || 'Could not remove this member.' });
+      retry(value => value + 1);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="dash">
       <p className="eyebrow">{workspace.name}</p>
@@ -55,18 +91,27 @@ export default function Members({ workspace }: { workspace: Workspace }) {
           <option value="guest">Guest (view only)</option>
         </select></label>
         <button className="btn dark" disabled={busy || !members}>{busy ? 'Adding...' : 'Add teammate'}</button>
-        {feedback && <p className={feedback.error ? 'err' : 'dim'} role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
       </form>}
+      {feedback && <p className={feedback.error ? 'err' : 'dim'} role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
       <div className="rowhead">
         <h2>Workspace members</h2>
         <button className="link" disabled={busy} onClick={() => { setMembers(null); retry(n => n + 1); }}>Refresh members</button>
       </div>
       {loadError ? <p className="err" role="alert">Could not load members. {loadError}</p>
         : members ? <ul className="member-list">
-          {members.map(member => <li key={member.id}>
-            <div><strong>{member.user?.fullName || 'Workspace member'}</strong>{member.user && <span>{member.user.email}</span>}</div>
-            <span className="member-role">{member.role}</span>
-          </li>)}
+          {members.map(member => {
+            const canChange = canChangeMemberRole(workspace.role, member.role, currentUserId, member.userId, workspace.isArchived);
+            const canRemove = canRemoveMember(workspace.role, member.role, currentUserId, member.userId, workspace.isArchived);
+            return <li key={member.id}>
+              <div><strong>{member.user?.fullName || 'Workspace member'}{member.userId === currentUserId ? ' (you)' : ''}</strong>{member.user && <span>{member.user.email}</span>}</div>
+              <div className="member-actions">
+                {canChange ? <label><span className="sr-only">Role for {member.user?.fullName || 'member'}</span><select aria-label={`Role for ${member.user?.fullName || 'member'}`} value={member.role} disabled={busy} onChange={event => void changeRole(member, event.target.value as WorkspaceRole)}>
+                  {roleChoices(workspace.role as WorkspaceRole).map(option => <option key={option} value={option}>{option}</option>)}
+                </select></label> : <span className="member-role">{member.role}</span>}
+                {canRemove && <button className="btn ghost member-remove" disabled={busy} onClick={() => void removeMember(member)}>{member.userId === currentUserId ? 'Leave' : 'Remove'}</button>}
+              </div>
+            </li>;
+          })}
         </ul>
         : <p className="empty" role="status">Loading members...</p>}
     </section>

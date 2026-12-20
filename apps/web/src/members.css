@@ -1,0 +1,3 @@
+.member-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+.member-actions select { min-block-size: 2.4rem; border: 1px solid var(--control); border-radius: .3rem; background: var(--sheet); color: var(--ink); padding: .3rem .5rem; text-transform: capitalize; }
+.member-remove { min-block-size: 2.4rem; padding: .3rem .55rem; }

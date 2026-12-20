@@ -575,7 +575,7 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
               : <div className="doc">{linkedPage
                 ? <><p role="alert">{linkedPage.error || 'This page is no longer available in your workspaces.'}</p><button className="btn ghost" onClick={() => retryPage(n => n + 1)}>Retry page</button></>
                 : <Skeleton label="Opening page..." lines={4} />}</div>
-            : route.name === 'members' ? <Members key={ws.id} workspace={ws} />
+            : route.name === 'members' ? <Members key={ws.id} workspace={ws} currentUserId={user.id} />
             : route.name === 'import' ? (!currentTree?.pages
               ? <LoadingPages treeView={currentTree} />
               : !canEdit ? <p className="dash empty">This workspace is read-only.</p>
