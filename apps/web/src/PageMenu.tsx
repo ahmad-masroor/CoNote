@@ -14,7 +14,8 @@ import ShareDialog from './ShareDialog';
 import { Dialog, Icon } from './workspaceUI';
 import './pageMenu.css';
 import type { PageDisplayPreferences } from './pageDisplayPreferences';
-import { buildFlashcards } from './studyTools';
+import { buildFlashcards, buildQuiz } from './studyTools';
+import StudyQuiz from './StudyQuiz';
 
 function safeFileName(title: string): string {
   const cleaned = title
@@ -84,6 +85,7 @@ export default function PageMenu({
   const [studyFlipped, setStudyFlipped] = useState(false);
   const [studyLoading, setStudyLoading] = useState(false);
   const [studyError, setStudyError] = useState('');
+  const [studyMode, setStudyMode] = useState<'cards' | 'quiz'>('cards');
   const wrapRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
@@ -194,6 +196,7 @@ export default function PageMenu({
     setStudyCards([]);
     setStudyIndex(0);
     setStudyFlipped(false);
+    setStudyMode('cards');
     try {
       const blocks = await api.get<Block[]>(`/pages/${pageId}/blocks`);
       setStudyCards(buildFlashcards(blocks));
@@ -256,7 +259,7 @@ export default function PageMenu({
               setCoverDraft(pageCoverUrl ?? '');
               setAppearanceError('');
               setAppearanceOpen(true);
-            }}>Page appearanceâ€¦</button>
+            }}>Page appearance…</button>
           )}
           {canWrite && (
             <button
@@ -286,10 +289,15 @@ export default function PageMenu({
 
       <Dialog className="study-dialog" open={studyOpen} onDismiss={() => setStudyOpen(false)} aria-labelledby="study-heading">
         <div className="duplicate-head">
-          <div><p className="eyebrow">Local review</p><h2 id="study-heading">Study: {pageTitle}</h2></div>
+          <div><p className="eyebrow">Local review</p><h2 id="study-heading">{pageTitle}</h2></div>
           <button type="button" className="icon-button" data-dialog-focus aria-label="Close study mode" onClick={() => setStudyOpen(false)}><Icon name="close" /></button>
         </div>
-        {studyLoading ? <p role="status">Preparing flashcards…</p> : studyError ? <p className="err" role="alert">{studyError}</p> : studyCards.length ? <div className="study-review">
+        {studyLoading ? <p role="status">Preparing flashcards…</p> : studyError ? <p className="err" role="alert">{studyError}</p> : studyCards.length ? <>
+          <div className="study-modes" role="group" aria-label="Study mode">
+            <button type="button" className="btn ghost" aria-pressed={studyMode === 'cards'} onClick={() => setStudyMode('cards')}>Flashcards</button>
+            <button type="button" className="btn ghost" aria-pressed={studyMode === 'quiz'} onClick={() => setStudyMode('quiz')}>Quiz</button>
+          </div>
+          {studyMode === 'quiz' ? <StudyQuiz questions={buildQuiz(studyCards)} /> : <div className="study-review">
           <p className="study-progress" aria-live="polite">Card {studyIndex + 1} of {studyCards.length}</p>
           <button type="button" className="study-card" aria-label={studyFlipped ? 'Show question' : 'Show answer'} onClick={() => setStudyFlipped(value => !value)}>
             <span className="eyebrow">{studyFlipped ? 'Answer' : 'Question'}</span>
@@ -300,7 +308,8 @@ export default function PageMenu({
             <button type="button" className="btn ghost" disabled={studyIndex === 0} onClick={() => { setStudyIndex(index => index - 1); setStudyFlipped(false); }}>Previous</button>
             <button type="button" className="btn dark" disabled={studyIndex === studyCards.length - 1} onClick={() => { setStudyIndex(index => index + 1); setStudyFlipped(false); }}>Next</button>
           </div>
-        </div> : <p className="study-empty">Add heading blocks followed by text or code blocks to make flashcards. This review uses saved page content and does not change it.</p>}
+        </div>}
+        </> : <p className="study-empty">Add headings with content under them, toggles, or “Term: definition” lines to make study cards. This review uses saved page content and does not change it.</p>}
       </Dialog>
 
       <Dialog
