@@ -305,6 +305,7 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
   const [narrow, setNarrow] = useState(() => matchMedia(NARROW_VIEW).matches);
   const [collapsed, setCollapsed] = useState(false);
   const [overlay, setOverlay] = useState<'navigation' | 'search' | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const dirty = useRef(false);
   const routePath = useHash(dirty);
   const route = matchRoute(routePath);
@@ -505,6 +506,20 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
     addEventListener('keydown', k); return () => removeEventListener('keydown', k);
   }, [workspaceId]);
 
+  useEffect(() => {
+    const onShortcutHelp = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '')) return;
+      if (event.key === '?') {
+        event.preventDefault();
+        setShortcutsOpen(true);
+      }
+    };
+    addEventListener('keydown', onShortcutHelp);
+    return () => removeEventListener('keydown', onShortcutHelp);
+  }, []);
+
   const toggle = (id: string) => setClosed(current => {
     const next = toggleId([...current], id);
     if (workspaceId) writeSidebarPreferences(user.id, workspaceId, {
@@ -597,6 +612,7 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
         {ws && <a aria-current={route.name === 'settings' ? 'page' : undefined} href="#/settings" onClick={follow}><Icon name="settings" /> Settings</a>}
         {canEdit && <a aria-current={route.name === 'import' ? 'page' : undefined} href="#/import" onClick={follow}><Icon name="import" /> Chat import</a>}
         {ws && <a aria-current={route.name === 'trash' ? 'page' : undefined} href="#/trash" onClick={follow}><Icon name="trash" /> Trash</a>}
+        <button className="shortcut-help-link" onClick={() => setShortcutsOpen(true)}><span aria-hidden="true">⌨</span> Keyboard shortcuts <kbd>?</kbd></button>
       </nav>
     </div>
     <nav className="page-nav" aria-labelledby="page-nav-heading">
@@ -664,6 +680,15 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
         </main>
       </div>
       {ws && <Search key={ws.id} ws={ws} tree={tree} open={overlay === 'search'} close={dismiss} follow={follow} newPage={newPage} canCreate={canEdit} />}
+      <Dialog className="dialog-card shortcuts-dialog" aria-labelledby="shortcuts-title" open={shortcutsOpen} onDismiss={() => setShortcutsOpen(false)}>
+        <div className="dialog-head"><div><p className="eyebrow">Keyboard help</p><h2 id="shortcuts-title">Shortcuts</h2></div><button className="icon-button" data-dialog-focus aria-label="Close shortcuts" onClick={() => setShortcutsOpen(false)}>×</button></div>
+        <dl className="shortcut-list">
+          <div><dt>Open search and actions</dt><dd><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>K</kbd></dd></div>
+          <div><dt>Show this help</dt><dd><kbd>?</kbd></dd></div>
+          <div><dt>Insert a block command</dt><dd><kbd>/</kbd> in an empty paragraph</dd></div>
+        </dl>
+        <p className="shortcut-note">Shortcuts are disabled while typing in a text field.</p>
+      </Dialog>
     </div>
   );
 }

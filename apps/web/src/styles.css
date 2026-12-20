@@ -92,6 +92,15 @@ button:disabled { cursor: not-allowed; opacity: .65; }
 .workspace-links a { color: var(--rail-text); transition: background-color var(--fast) ease, color var(--fast) ease; }
 .workspace-links a:hover, .workspace-links a[aria-current] { background: var(--rail-hover); }
 .workspace-links a[aria-current] { color: var(--rail-accent); font-weight: 600; }
+.shortcut-help-link { display: flex; align-items: center; gap: .55rem; min-block-size: 2.35rem; padding: .4rem .55rem; border: 0; border-radius: .35rem; background: transparent; color: var(--rail-text); text-align: start; font: inherit; font-size: .875rem; }
+.shortcut-help-link:hover, .shortcut-help-link:focus-visible { background: var(--rail-hover); }
+.shortcut-help-link kbd { margin-inline-start: auto; color: var(--rail-muted); font: .72rem/1.4 var(--mono); }
+.shortcut-list { display: grid; gap: .5rem; margin: 0; }
+.shortcut-list > div { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .65rem 0; border-block-end: 1px solid var(--line); }
+.shortcut-list dt { font-weight: 500; }
+.shortcut-list dd { display: flex; align-items: center; gap: .25rem; margin: 0; color: var(--mute); }
+.shortcut-list kbd { padding: .15rem .35rem; border: 1px solid var(--line); border-radius: .25rem; background: var(--paper2); color: var(--ink); font: .75rem/1.5 var(--mono); }
+.shortcut-note { margin-block: 1rem 0; color: var(--mute); font-size: .85rem; }
 .find { inline-size: 100%; background: #342b24; color: var(--rail-text); border: 1px solid var(--rail-rule); text-align: start; }
 .find:hover:not(:disabled) { background: var(--rail-hover); }
 .find kbd { margin-inline-start: auto; color: var(--rail-muted); font: .72rem/1.4 var(--mono); }
