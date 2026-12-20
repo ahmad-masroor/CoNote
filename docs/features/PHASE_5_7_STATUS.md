@@ -16,6 +16,7 @@ This note records the verified implementation state on `final-features` as of 20
 - Pasted chat transcripts support per-message selection in the import review step. The current provider JSON export path still imports the structured file as a whole.
 - Page provenance shows the 20 most recent Markdown/chat imports with source, filename, block count, importer ID, and date. The authenticated listing endpoint is paginated and respects page view access. Original payloads are not retained, so a full transcript panel is not available.
 - Page editors offer a user-triggered local extractive **Key takeaways** action that appends a callout; it makes no external model or network request and waits for saved edits.
+- Page menus offer read-only local flashcard review, pairing a heading with the immediately following text or code block. Cards are generated only after the user opens Study and are not persisted or sent to a model.
 - The Vercel app has an install manifest and a service worker that caches the app shell and static assets (bounded to 100 entries), plus an offline status banner.
 - Vercel headers include a CSP with scripts limited to self, frames limited to the supported YouTube/Vimeo embed hosts, and standard frame/referrer/permissions headers. The API retains its Helmet security headers.
 
@@ -31,7 +32,7 @@ This note records the verified implementation state on `final-features` as of 20
 
 - Expandable original transcript and fixtures validated against current real provider exports; provider JSON per-message selection also remains pending.
 - Notion/Markdown ZIP import with media and a skipped-items report.
-- Flashcards/quizzes, activity feed, offline cache of recently viewed page content, and safe offline editing remain unimplemented. The shell-only PWA does not cache authenticated API responses. Any future model provider must follow ADR-008 and the original explicit-click/feature-flag requirements.
+- Quiz generation, richer flashcard generation, activity feed, offline cache of recently viewed page content, and safe offline editing remain unimplemented. The shell-only PWA does not cache authenticated API responses. Any future model provider must follow ADR-008 and the original explicit-click/feature-flag requirements.
 
 ### Phase 7
 
@@ -42,7 +43,7 @@ This note records the verified implementation state on `final-features` as of 20
 ## Verification performed
 
 - `npm run typecheck`: passed.
-- `npm test`: passed (117 API tests and 66 web tests).
+- `npm test`: passed (117 API tests and 68 web tests).
 - `npm run build`: passed. Vite reports existing removable PURE-comment warnings in the bundled Zod source.
 - `node --check apps/web/public/service-worker.js`: passed. A browser install/offline walkthrough has not yet been performed.
 - `apps/web/vercel.json` parses successfully. CSP behavior still needs verification on the deployed Vercel origin, especially API/WebSocket connectivity and embedded providers.
