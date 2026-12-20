@@ -102,3 +102,18 @@ The team must formally align on the following decisions during Sprint 0 review:
 1. **Authentication Token Storage**: Should access tokens be kept in client memory and refresh tokens in HTTP-only cookies, or should Bearer tokens in localStorage be supported for simpler local development?
 2. **Snapshot Storage Optimization**: Should `PageVersionSnapshot.blocksData` be compressed with gzip before storing in MongoDB?
 3. **Guest Link Expiration Policy**: What should be the default expiration window for public share links (7 days, 30 days, or indefinite)?
+
+## ADR-008: Phase 6 AI and browser-test dependencies (2026-12-20)
+
+### Decision
+
+- Ship page/chat takeaways and study tools with deterministic, extractive logic first. Do not add an LLM provider, API key setting, or network call in the default product path. Keep the design open for a later explicitly enabled provider adapter; any future model call must follow the Phase 6 requirements (feature flag off by default, rate limits, and an explicit per-action user click).
+- Do not add Playwright as a dependency in this delivery. Continue unit and API integration coverage with Vitest/Supertest. Revisit browser automation if the user approves the dependency or CI gains an existing supported browser runner.
+
+### Rationale
+
+This keeps the free-tier deployment and user data local, avoids sending page content to a provider, and avoids adding a large browser dependency without approval. These choices are reversible: a later provider or E2E runner can be proposed in a separate dependency decision after a concrete need and operating cost are reviewed.
+
+### Revisit triggers
+
+Reopen the AI decision if extractive output is inadequate and the user wants generated summaries, quizzes, or flashcards. Reopen Playwright if manual two-browser release checks become too costly or a CI runner is approved. No provider or Playwright dependency is implied by this ADR.
