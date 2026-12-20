@@ -66,8 +66,14 @@ export function readSavedPageTemplates(userId: string, workspaceId: string, stor
   }
 }
 
-export function savePageTemplate(userId: string, workspaceId: string, template: PageTemplate, storage: TemplateStorage = localStorage): PageTemplate[] {
-  const templates = [template, ...readSavedPageTemplates(userId, workspaceId, storage).filter(item => item.id !== template.id)].slice(0, 30);
-  storage.setItem(savedKey(userId, workspaceId), JSON.stringify(templates));
-  return templates;
+export function removeSavedPageTemplate(userId: string, workspaceId: string, id: string, storage: TemplateStorage = localStorage): void {
+  const rest = readSavedPageTemplates(userId, workspaceId, storage).filter(item => item.id !== id);
+  try { storage.setItem(savedKey(userId, workspaceId), JSON.stringify(rest)); } catch { /* It is offered for upload again next time. */ }
+}
+
+/** Attachments belong to the page they were uploaded to, so templates drop those blocks. */
+export function toTemplateBlocks(blocks: Block[]): PageTemplate['blocks'] {
+  return blocks
+    .filter(block => !block.properties?.assetId)
+    .map(({ type, content, properties }) => ({ type, content, properties }));
 }
