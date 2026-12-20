@@ -1366,7 +1366,7 @@ paths:
   /api/v1/pages/{id}/import-records:
     get:
       summary: List paginated import provenance records for a page
-      description: Requires authenticated page view access; page guests and valid view share links may read provenance.
+      description: Requires authenticated workspace page view access; workspace guests may read provenance but non-members may not.
       security:
         - bearerAuth: []
       parameters:
