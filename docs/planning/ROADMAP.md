@@ -96,3 +96,7 @@ The current upgrade plan uses phase 4 for editor extensions. See PHASE_4_EDITOR.
 ## Current final-features branch status (2026-12-21)
 
 Phases 5 and 6 are implemented. Remaining work is validation against real provider exports, a manual screen-reader pass, checks on the deployed Vercel origin, and release screenshots. Phase 7 has a route authorization matrix, route-level code splitting, automated accessibility scans in both themes, performance measurements for large pages and databases, and a three-account browser walkthrough. The non-LLM decision and no-Playwright decision are recorded in ADR-008. See `docs/features/PHASE_5_7_STATUS.md`.
+
+### Board (after phase 7)
+
+Delivered: personal spaces of page cards with drag and menu moves, an automatic Unsorted tray and a read-only Teammates view. See `docs/features/PHASE_5_7_STATUS.md`. Possible next steps: shared team spaces, live database cards (tasks due this week), pinning a card to the overview.

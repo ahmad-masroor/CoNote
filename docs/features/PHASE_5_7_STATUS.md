@@ -57,3 +57,12 @@ This note records the verified implementation state on `final-features` as of 20
 - Performance on a local machine: a 1,000-block page rendered in about 150 ms, typing took about 33 ms, and scrolling stayed near 60 frames per second. A 2,000-row database showed its first 100 rows in about 430 ms and loads more on request. API batch write for 1,000 blocks was about 320 ms and the read about 35 ms.
 - Three accounts (owner, member, guest) in separate browser contexts: presence, a member's edit reaching the owner in under a second and the guest's read-only view with the member's live cursor, guest and member views of Members without management forms.
 - Offline editing: going offline mid-edit kept the draft, then saved by itself on reconnect and persisted after a reload.
+
+## Board (post phase 7)
+
+A workspace-level **Board** (`#/board`) shows every page as a small living card: icon, title, a three-line preview, last editor and time, and the parent page. Cards are arranged into named, coloured **spaces** that belong to one person (stored per user and workspace in `board_layouts`, synced across devices, cached locally and re-sent after an offline edit). Pages not placed yet wait in an automatic **Unsorted** tray above the spaces. A second **Teammates** view groups the same cards by who touched each page last and is read-only.
+
+- API: `GET /workspaces/:id/board`, `GET` and `PUT /workspaces/:id/board-layout`. Cards come from one aggregation (block count, last editor, preview), exclude trashed pages and database row pages, and cap at 300 newest.
+- Interaction: drag cards between and within spaces (insertion marker, animated reflow), per-card Move menu and per-space menu (rename, colour, reorder, delete with confirmation) as the keyboard and touch path, filter box, announcements for screen readers, reduced-motion support, light and dark themes, single column on phones.
+- Checks: integration test for card content, privacy of layouts, validation and outsider refusal; 8 web unit tests for layout logic; browser walkthrough as owner, member and guest with axe clean in light, dark and 375 px; `GET /board` about 35 ms with 10 pages and about 70 ms at the 300-card cap; 300 cards filter in 25 to 100 ms.
+- Not covered: real touch dragging on a phone (the menu is the touch path), screen reader pass by hand, boards beyond 300 pages.

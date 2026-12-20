@@ -151,3 +151,7 @@ Supersedes the repository state, open work, and next steps above.
 - Integration tests need `MONGO_TEST_URI` pointing at a `*_test` database on a replica set. For a browser walkthrough, start the API with `NODE_ENV=development`, a `CLIENT_ORIGIN` equal to the web origin, and raised rate limits, then serve `apps/web/dist` with the headers from `vercel.json` to exercise the real CSP.
 - Database rows own pages. `getRowPageIds` in `pages.service.ts` is the single place that lists them; use it for any new page list.
 - Committing: `AGENTS.md` asks for one domain per commit, in dependency order (contracts, models, services and routes with tests, web, docs). Several files hold more than one feature, so split with `git add -p` or `git apply --cached`.
+
+## Board addition
+
+The Board feature is in `packages/contracts/src/board.ts`, `apps/api/src/modules/board/`, the three board routes in `workspaceExtras.router.ts`, and `apps/web/src/BoardPage.tsx`, `boardLogic.ts` and `board.css`. Layouts are per person and live in their own collection, not in sidebar preferences. The web page keeps a local copy and a pending flag so an arrangement made offline is uploaded later. Open ideas: shared team spaces, live database cards, pinning to the overview.
