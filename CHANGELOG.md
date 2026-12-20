@@ -9,6 +9,7 @@
 - Page-level width/font preferences, nested breadcrumbs with sibling navigation, and four built-in starter page templates.
 - An installable PWA shell with a bounded static asset cache and offline connection status.
 - Per-message review selection for pasted chat transcripts before import.
+- Page-level import provenance with source metadata and paginated, access-checked API records.
 - A Phase 5–7 status note documenting implemented features, verification, saved design decisions, and remaining work.
 
 ### Security and deployment

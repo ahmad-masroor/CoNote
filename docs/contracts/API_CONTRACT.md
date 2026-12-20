@@ -131,6 +131,7 @@
 - Body limits: Global JSON/urlencoded bodies are capped at `1 MB`; import routes allow up to `5 MB` (`MAX_IMPORT_FILE_SIZE_BYTES`) and return `413 PAYLOAD_TOO_LARGE` when exceeded.
 - `POST /api/v1/pages/:id/import-ai-chat`: Import ChatGPT, Claude, or Gemini JSON export (`multipart/form-data`, raw JSON export, or `{ sourceType?, fileName?, data }`), converting turns into sanitized `callout` and Markdown blocks (`400 INVALID_IMPORT_PAYLOAD` on prototype-pollution keys/excessive depth, `400 INVALID_IMPORT_FORMAT` on unrecognized exports).
 - `POST /api/v1/pages/:id/import-markdown`: Import `.md` content (`multipart/form-data`, `text/markdown`, `text/plain`, or JSON `{ content | markdown, fileName? }`) into sanitized CoNote blocks.
+- `GET /api/v1/pages/:id/import-records?page=1&limit=20`: List recent import provenance records, newest first (1–100 per page). Requires page view access; guests can read, outsiders cannot. The response uses `data` for records and `meta` for standard pagination. Records expose source, filename, block count, importing user ID, and timestamp; original chat payloads are not retained.
 
 ### 2.11 Notifications
 - `GET /api/v1/notifications`: List current user notifications (`?page=1&limit=20&unreadOnly=true|false`, `meta.unreadCount` included). Notification DTOs include `type` (`mention | comment | invite | permission_change`), `pageId`, `workspaceId`, optional `blockId`, optional `commentId`, `actorId`, `message`, `isRead`, and timestamps.

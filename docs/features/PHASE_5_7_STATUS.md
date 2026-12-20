@@ -14,6 +14,7 @@ This note records the verified implementation state on `final-features` as of 20
 - Existing product areas include comments, notifications, sharing, trash, version history, database views, attachments, page links, and Markdown/chat import; see the Phase 1–4 feature notes for details.
 - The default AI choice is extractive/local and no model provider is configured. No Playwright dependency was added. The rationale and revisit triggers are in ADR-008 of `docs/planning/DECISIONS.md`.
 - Pasted chat transcripts support per-message selection in the import review step. The current provider JSON export path still imports the structured file as a whole.
+- Page provenance shows the 20 most recent Markdown/chat imports with source, filename, block count, importer ID, and date. The authenticated listing endpoint is paginated and respects page view access. Original payloads are not retained, so a full transcript panel is not available.
 - Page editors offer a user-triggered local extractive **Key takeaways** action that appends a callout; it makes no external model or network request and waits for saved edits.
 - The Vercel app has an install manifest and a service worker that caches the app shell and static assets (bounded to 100 entries), plus an offline status banner.
 - Vercel headers include a CSP with scripts limited to self, frames limited to the supported YouTube/Vimeo embed hosts, and standard frame/referrer/permissions headers. The API retains its Helmet security headers.
@@ -28,7 +29,7 @@ This note records the verified implementation state on `final-features` as of 20
 
 ### Phase 6
 
-- Chat import provenance badges, expandable original transcript, and fixtures validated against current real provider exports.
+- Expandable original transcript and fixtures validated against current real provider exports; provider JSON per-message selection also remains pending.
 - Notion/Markdown ZIP import with media and a skipped-items report.
 - Flashcards/quizzes, activity feed, offline cache of recently viewed page content, and safe offline editing remain unimplemented. The shell-only PWA does not cache authenticated API responses. Any future model provider must follow ADR-008 and the original explicit-click/feature-flag requirements.
 

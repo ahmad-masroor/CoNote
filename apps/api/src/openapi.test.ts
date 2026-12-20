@@ -46,6 +46,8 @@ describe('OpenAPI contract document', () => {
     expect(String(document.openapi)).toMatch(/^3\./);
     expect(Object.keys(paths).length).toBeGreaterThan(30);
     expect(paths['/api/v1/pages/{id}/comments']?.get).toBeDefined();
+    expect(paths['/api/v1/pages/{id}/import-records']?.get).toBeDefined();
+    expect(paths['/api/v1/pages/{id}/import-records']?.get).toBeDefined();
     expect(paths['/api/v1/workspaces/{id}/comments/unresolved-counts']?.get).toBeDefined();
     expect(paths['/api/v1/pages/{id}/yjs-ticket']?.post).toBeDefined();
     expect(paths['/api/v1/versions/{id}']?.patch).toBeDefined();
