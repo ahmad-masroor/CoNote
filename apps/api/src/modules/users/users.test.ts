@@ -14,12 +14,57 @@ interface StoredUser {
   updatedAt: Date;
 }
 
+interface StoredPreferences {
+  userId: string;
+  workspaceId: string;
+  collapsedPageIds: string[];
+  favoritePageIds: string[];
+  recentPageIds: string[];
+}
+
 const stores = vi.hoisted(() => ({
-  users: [] as StoredUser[]
+  users: [] as StoredUser[],
+  memberships: [] as Array<{ userId: string; workspaceId: string }>,
+  preferences: [] as StoredPreferences[]
 }));
 
 vi.mock('../../db/connection.js', () => ({
   getDatabaseStatus: () => ({ status: 'connected', isConnected: true, readyState: 1 })
+}));
+
+vi.mock('../permissions/permissions.service.js', () => ({
+  assertWorkspaceAccess: async (workspaceId: string, userId: string) => {
+    if (!stores.memberships.some(item => item.userId === userId && item.workspaceId === workspaceId)) {
+      const { AppError } = await import('../../middleware/errorHandler.js');
+      throw new AppError('You do not have access to this workspace', 403, 'FORBIDDEN');
+    }
+    return { workspace: {}, membership: {} };
+  }
+}));
+
+vi.mock('./userWorkspacePreferences.model.js', () => ({
+  toSidebarPreferences: (value?: Partial<StoredPreferences> | null) => ({
+    initialized: Boolean(value),
+    collapsedPageIds: value?.collapsedPageIds ?? [],
+    favoritePageIds: value?.favoritePageIds ?? [],
+    recentPageIds: value?.recentPageIds ?? []
+  }),
+  UserWorkspacePreferencesModel: {
+    findOne: (filter: { userId: string; workspaceId: string }) => ({
+      lean: () => ({ exec: async () => stores.preferences.find(item => item.userId === filter.userId && item.workspaceId === filter.workspaceId) ?? null })
+    }),
+    findOneAndUpdate: (filter: { userId: string; workspaceId: string }, update: { $set: Partial<StoredPreferences> }) => ({
+      lean: () => ({ exec: async () => {
+        let item = stores.preferences.find(value => value.userId === filter.userId && value.workspaceId === filter.workspaceId);
+        if (!item) {
+          item = { userId: filter.userId, workspaceId: filter.workspaceId, collapsedPageIds: [], favoritePageIds: [], recentPageIds: [] };
+          stores.preferences.push(item);
+        }
+        Object.assign(item, update.$set);
+        return item;
+      } })
+    })
+  }
 }));
 
 vi.mock('./users.model.js', () => {
@@ -80,10 +125,16 @@ describe('Users endpoints', () => {
   const app = createApp();
   let aliceId: Types.ObjectId;
   let aliceToken: string;
+  let workspaceId: Types.ObjectId;
+  let bobToken: string;
 
   beforeEach(() => {
     stores.users.length = 0;
+    stores.memberships.length = 0;
+    stores.preferences.length = 0;
     aliceId = new Types.ObjectId();
+    workspaceId = new Types.ObjectId();
+    stores.memberships.push({ userId: String(aliceId), workspaceId: String(workspaceId) });
     const bobId = new Types.ObjectId();
     const now = new Date();
 
@@ -111,6 +162,7 @@ describe('Users endpoints', () => {
     );
 
     aliceToken = signAccessToken({ userId: String(aliceId), email: 'alice@example.com' });
+    bobToken = signAccessToken({ userId: String(bobId), email: 'bob.smith@example.com' });
   });
 
   it('returns the current user profile via GET /api/v1/users/me', async () => {
@@ -151,5 +203,48 @@ describe('Users endpoints', () => {
     expect(res.body.data.fullName).toBe('Alice Updated');
     expect(res.body.data.avatarUrl).toBe('https://example.com/avatar.png');
     expect(res.body.data.color).toBe('#7C3AED');
+  });
+
+  it('reads empty workspace preferences and persists normalized, partial updates per user and workspace', async () => {
+    const path = `/api/v1/users/${String(workspaceId)}/sidebar-preferences`;
+    const initial = await request(app).get(path).set('Authorization', `Bearer ${aliceToken}`);
+    expect(initial.status).toBe(200);
+    expect(initial.body.data).toEqual({ initialized: false, collapsedPageIds: [], favoritePageIds: [], recentPageIds: [] });
+
+    const ids = Array.from({ length: 10 }, () => new Types.ObjectId().toString());
+    const saved = await request(app).patch(path).set('Authorization', `Bearer ${aliceToken}`).send({
+      favoritePageIds: [ids[0], ids[0], ids[1]],
+      recentPageIds: ids
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.body.data.favoritePageIds).toEqual(ids.slice(0, 2));
+    expect(saved.body.data.recentPageIds).toEqual(ids.slice(0, 8));
+
+    const partial = await request(app).patch(path).set('Authorization', `Bearer ${aliceToken}`).send({ collapsedPageIds: [ids[2]] });
+    expect(partial.status).toBe(200);
+    expect(partial.body.data.collapsedPageIds).toEqual([ids[2]]);
+    expect(partial.body.data.favoritePageIds).toEqual(ids.slice(0, 2));
+
+    const otherWorkspace = String(new Types.ObjectId());
+    stores.memberships.push({ userId: String(aliceId), workspaceId: otherWorkspace });
+    const isolated = await request(app).get(`/api/v1/users/${otherWorkspace}/sidebar-preferences`).set('Authorization', `Bearer ${aliceToken}`);
+    expect(isolated.status).toBe(200);
+    expect(isolated.body.data).toEqual({ initialized: false, collapsedPageIds: [], favoritePageIds: [], recentPageIds: [] });
+  });
+
+  it('requires workspace membership and validates sidebar preference payloads', async () => {
+    const path = `/api/v1/users/${String(workspaceId)}/sidebar-preferences`;
+    expect((await request(app).get(path)).status).toBe(401);
+
+    const forbidden = await request(app).get(path).set('Authorization', `Bearer ${bobToken}`);
+    expect(forbidden.status).toBe(403);
+    expect(forbidden.body.error.code).toBe('FORBIDDEN');
+
+    const malformed = await request(app).patch(path).set('Authorization', `Bearer ${aliceToken}`).send({ favoritePageIds: ['not-an-id'] });
+    expect(malformed.status).toBe(400);
+    const unknown = await request(app).patch(path).set('Authorization', `Bearer ${aliceToken}`).send({ recentPageIds: [], userId: String(aliceId) });
+    expect(unknown.status).toBe(400);
+    const empty = await request(app).patch(path).set('Authorization', `Bearer ${aliceToken}`).send({});
+    expect(empty.status).toBe(400);
   });
 });

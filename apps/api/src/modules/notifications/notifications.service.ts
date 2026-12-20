@@ -5,6 +5,7 @@ import type {
   PaginationMeta
 } from '@conote/contracts';
 import { AppError } from '../../middleware/errorHandler.js';
+import { UserModel } from '../users/users.model.js';
 import { getRealtimeBroadcaster } from '../realtime/realtime.broadcaster.js';
 import {
   NotificationModel,
@@ -38,6 +39,9 @@ export async function createNotification(
   input: CreateNotificationInput
 ): Promise<Notification | null> {
   if (input.userId === input.actorId) {
+    return null;
+  }
+  if (await UserModel.exists({ _id: input.userId, mutedNotificationTypes: input.type })) {
     return null;
   }
 
