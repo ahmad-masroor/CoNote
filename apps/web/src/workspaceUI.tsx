@@ -34,6 +34,7 @@ const icons = {
   chevron: 'm9 5 7 7-7 7',
   page: 'M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6',
   overview: 'M4 19h16v2H4z M6 19V5h12v14 M9 9h6 M9 13h6',
+  board: 'M4 4h6v9H4z M14 4h6v5h-6z M14 13h6v7h-6z M4 17h6v3H4z',
   people: 'M14 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM4 19v-1a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v1 M17 6a3 3 0 0 1 0 5 M19 14a4 4 0 0 1 2 4v1',
   import: 'M12 3v12 m-4-4 4 4 4-4 M5 15v5h14v-5',
   trash: 'M5 7h14 M9 7V4h6v3 M7 7l1 13h8l1-13 M10 11v6 M14 11v6',

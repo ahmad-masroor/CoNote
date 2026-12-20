@@ -74,7 +74,7 @@ export const api = {
       if (!meta?.hasMore) return items;
     }
   },
-  post: send('POST'), patch: send('PATCH'), del: send('DELETE')
+  post: send('POST'), put: send('PUT'), patch: send('PATCH'), del: send('DELETE')
 };
 export function connectSocket() {
   if (socket) return socket;

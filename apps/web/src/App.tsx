@@ -27,6 +27,7 @@ const PublicSharePage = lazy(() => import('./PublicSharePage'));
 const TrashPage = lazy(() => import('./TrashPage'));
 const SettingsPage = lazy(() => import('./SettingsPage'));
 const ActivityPage = lazy(() => import('./ActivityPage'));
+const BoardPage = lazy(() => import('./BoardPage'));
 const OfflineReader = lazy(() => import('./OfflineReader'));
 const go = p => { location.hash = p; };
 const ago = d => { const m = Math.round((Date.now() - new Date(d).getTime()) / 6e4); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
@@ -824,6 +825,7 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
       <button className="find" disabled={!ws} onClick={openSearch} aria-keyshortcuts="Control+K Meta+K"><Icon name="search" /> <span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
       <nav className="workspace-links" aria-label="Workspace sections">
         <a aria-current={route.name === 'overview' ? 'page' : undefined} href="#/" onClick={follow}><Icon name="overview" /> Overview</a>
+        {ws && <a aria-current={route.name === 'board' ? 'page' : undefined} href="#/board" onClick={follow}><Icon name="board" /> Board</a>}
         {ws && <a aria-current={route.name === 'members' ? 'page' : undefined} href="#/members" onClick={follow}><Icon name="people" /> Members</a>}
         {ws && <a aria-current={route.name === 'settings' ? 'page' : undefined} href="#/settings" onClick={follow}><Icon name="settings" /> Settings</a>}
         {canEdit && <a aria-current={route.name === 'import' ? 'page' : undefined} href="#/import" onClick={follow}><Icon name="import" /> Chat import</a>}
@@ -885,6 +887,7 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
               : !canEdit ? <p className="dash empty">This workspace is read-only.</p>
               : <Import key={ws.id} tree={tree} workspaceId={ws.id} />)
             : route.name === 'activity' ? <ActivityPage key={ws.id} workspace={ws} />
+            : route.name === 'board' ? <BoardPage key={ws.id} workspace={ws} userId={user.id} />
             : route.name === 'invite' ? <AcceptInvite token={route.params.token} onAccepted={joined => {
               setSelectedId(joined);
               reloadWorkspaces();
