@@ -1860,6 +1860,196 @@ paths:
         "403":
           description: Insufficient permissions
 
+  /api/v1/workspaces/{id}/activity:
+    get:
+      summary: Recent workspace activity (any member)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/workspaces/{id}/templates:
+    get:
+      summary: List workspace page templates (any member)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Save a page template (owner, admin, member)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Success
+  /api/v1/workspaces/{id}/templates/{childId}:
+    delete:
+      summary: Delete a template (its creator, owner or admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: childId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/workspaces/{id}/invites:
+    get:
+      summary: List pending invites (owner or admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    post:
+      summary: Create or replace an invite link; the token is returned once
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Success
+  /api/v1/workspaces/{id}/invites/{childId}:
+    delete:
+      summary: Revoke an invite (owner or admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: childId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/workspaces/{id}/import-zip:
+    post:
+      summary: Import a Notion or Markdown ZIP (application/zip, 10 MB)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Success
+  /api/v1/invites/accept:
+    post:
+      summary: Accept an invite as the invited email
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/users/me/notification-preferences:
+    get:
+      summary: Read my notification preferences
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+    patch:
+      summary: Update my notification preferences
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+  /api/v1/pages/{id}/last-edit:
+    get:
+      summary: Who last edited the page
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/pages/{id}/import-ai-chat/preview:
+    post:
+      summary: Parse a chat export without saving it
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+  /api/v1/pages/{id}/import-records/{recordId}/transcript:
+    get:
+      summary: Original chat transcript of an import
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: recordId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
 components:
   securitySchemes:
     bearerAuth:
