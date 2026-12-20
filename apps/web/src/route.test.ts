@@ -89,3 +89,10 @@ describe('matchRoute', () => {
     expect(matchRoute('/missing').path).toBe('/missing');
   });
 });
+
+describe('phase five and six routes', () => {
+  it('matches activity and invite links', () => {
+    expect(matchRoute('#/activity').name).toBe('activity');
+    expect(matchRoute('#/invite/abc_123')).toMatchObject({ name: 'invite', params: { token: 'abc_123' }, requiresAuth: true });
+  });
+});

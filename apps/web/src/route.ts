@@ -9,6 +9,8 @@ export type RouteName =
   | 'trash'
   | 'notifications'
   | 'settings'
+  | 'activity'
+  | 'invite'
   | 'publicShare'
   | 'notFound';
 
@@ -40,6 +42,8 @@ export const ROUTE_TABLE: readonly RouteSpec[] = [
   { name: 'trash', pattern: '/trash', title: 'Trash' },
   { name: 'notifications', pattern: '/notifications', title: 'Notifications' },
   { name: 'settings', pattern: '/settings', title: 'Settings' },
+  { name: 'activity', pattern: '/activity', title: 'Activity' },
+  { name: 'invite', pattern: '/invite/:token', title: 'Invitation' },
   {
     name: 'publicShare',
     pattern: '/s/:token',
