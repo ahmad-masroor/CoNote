@@ -37,4 +37,5 @@ This note records the verified implementation state on `final-features` as of 20
 - `npm run typecheck`: passed.
 - `npm test`: passed (117 API tests and 54 web tests).
 - `npm run build`: passed. Vite reports existing removable PURE-comment warnings in the bundled Zod source.
+- `npm run test:integration`: passed against a temporary local MongoDB 7 replica set (46 tests across 10 files).
 - Manual browser verification, two-session collaboration verification, and a release accessibility audit were not performed in this pass.
