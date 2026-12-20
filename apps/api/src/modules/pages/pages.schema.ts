@@ -8,6 +8,16 @@ export {
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
 
+const SafeWebUrlSchema = z
+  .string()
+  .trim()
+  .url('URL must be valid')
+  .max(2048)
+  .refine((value) => {
+    const protocol = new URL(value).protocol;
+    return protocol === 'http:' || protocol === 'https:';
+  }, 'URL must use HTTP or HTTPS');
+
 const NullableObjectIdSchema = z
   .string()
   .trim()
@@ -43,13 +53,7 @@ export const UpdatePageBodySchema = z
       .max(32, 'Icon must be at most 32 characters')
       .nullable()
       .optional(),
-    coverUrl: z
-      .string()
-      .trim()
-      .url('coverUrl must be a valid URL')
-      .max(2048, 'coverUrl must be at most 2048 characters')
-      .nullable()
-      .optional(),
+    coverUrl: SafeWebUrlSchema.nullable().optional(),
     orderIndex: z.number().int().nonnegative().optional()
   })
   .strict()

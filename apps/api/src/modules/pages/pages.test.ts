@@ -411,6 +411,13 @@ describe('Hierarchical Pages endpoints', () => {
       .send({ title: 'Unauthorized Create' });
     expect(guestCreate.status).toBe(403);
 
+    const unsafeCover = await request(app)
+      .post(`/api/v1/workspaces/${String(workspaceId)}/pages`)
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ title: 'Unsafe Cover', coverUrl: 'javascript:alert(1)' });
+    expect(unsafeCover.status).toBe(400);
+    expect(unsafeCover.body.error.code).toBe('VALIDATION_ERROR');
+
     const root1 = await request(app)
       .post(`/api/v1/workspaces/${String(workspaceId)}/pages`)
       .set('Authorization', `Bearer ${memberToken}`)
