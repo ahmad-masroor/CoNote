@@ -13,6 +13,7 @@ import { createPageBlocks } from './pageBlocks';
 import { YjsEditor, type YjsPresenceUser } from './yjs-editor';
 import { extractTakeaways, formatTakeaways } from './takeaways';
 import { readPageDisplayPreferences, writePageDisplayPreferences, type PageDisplayPreferences } from './pageDisplayPreferences';
+import PageBreadcrumbs from './PageBreadcrumbs';
 const RichNoteEditor = lazy(() => import('./RichNoteEditor'));
 
 const TYPES: [BlockT['type'], string][] = [['paragraph', 'Text'], ['heading_1', 'Heading 1'], ['heading_2', 'Heading 2'], ['heading_3', 'Heading 3'], ['bullet_list', 'Bulleted list'], ['numbered_list', 'Numbered list'], ['checklist', 'To-do'], ['code_block', 'Code'], ['quote', 'Quote'], ['callout', 'Callout'], ['divider', 'Divider']];
@@ -74,6 +75,7 @@ function Block({ b, n, ro, composing, here, menuOpen, activeOption, onInput, onK
 
 export type EditorProps = {
   pageId: string; ws: Workspace; user: UserSummary; go: (p: string) => void; dirty: MutableRefObject<boolean>; socket: Socket;
+  pageTrail?: { id: string; title: string }[]; pageSiblings?: { id: string; title: string }[];
   rowTitle?: string;
   commentCount?: number; onCommentCountChange?: (pageId: string, count: number) => void;
 };
@@ -147,7 +149,7 @@ export default function Editor(props: EditorProps) {
     : <p role="status" className="empty">Loading page...</p>}</div>;
 }
 
-function LegacyEditor({ pageId, rowTitle, ws, user, go, dirty, socket, commentCount, onCommentCountChange }: EditorProps) {
+function LegacyEditor({ pageId, rowTitle, ws, user, go, dirty, socket, pageTrail, pageSiblings, commentCount, onCommentCountChange }: EditorProps) {
   const [page, setPage] = useState<Page | null>(null), [blocks, setBlocks] = useState<BlockT[]>([]), [people, setPeople] = useState<UserPresence[]>([]);
   const [displayPreferences, setDisplayPreferences] = useState<PageDisplayPreferences>(() => readPageDisplayPreferences(user.id, pageId));
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -459,7 +461,7 @@ function LegacyEditor({ pageId, rowTitle, ws, user, go, dirty, socket, commentCo
   let n = 0;
   return (<>
     <header className="topbar">
-      <span className="crumb">{ws.name} / <b>{page.title}</b></span>
+      <PageBreadcrumbs workspaceName={ws.name} trail={pageTrail ?? [{ id: pageId, title: page.title }]} siblings={pageSiblings ?? [{ id: pageId, title: page.title }]} currentId={pageId} go={go} />
       <span className="saved" aria-live="polite">{composingBlock && !hasDrafts ? 'Unsaved block changes' : blockSaveStatus(drafts)}</span>
       <span className="presence"><span className={live === 'Live' ? 'live' : 'off'}>{live}</span>
         {people.map(p => <span key={p.userId} className="av" style={{ borderColor: p.color }} role="img" aria-label={p.name + (p.userId === user.id ? ' (you)' : '')} title={p.name}>{p.name[0]}</span>)}</span>

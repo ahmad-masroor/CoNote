@@ -198,6 +198,13 @@ button:disabled { cursor: not-allowed; opacity: .65; }
 .topbar { position: sticky; inset-block-start: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; padding: .5rem clamp(1rem, 4vi, 2rem); background: var(--paper); border-block-end: 1px solid var(--line); color: var(--mute); font-size: .8125rem; }
 .crumb { flex: 1 1 12rem; min-inline-size: 0; overflow-wrap: anywhere; }
 .crumb b { color: var(--ink); }
+.page-breadcrumbs ol { display: flex; align-items: center; gap: .35rem; min-inline-size: 0; margin: 0; padding: 0; list-style: none; }
+.page-breadcrumbs li { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-breadcrumbs li + li::before { content: '/'; margin-inline-end: .35rem; color: var(--mute); }
+.page-breadcrumbs a { color: var(--mute); text-decoration: underline; text-decoration-color: transparent; text-underline-offset: .15em; }
+.page-breadcrumbs a:hover, .page-breadcrumbs a:focus-visible { color: var(--accent-ink); text-decoration-color: currentColor; }
+.page-breadcrumbs select { max-inline-size: min(16rem, 35vi); min-block-size: 2rem; padding: .15rem .35rem; border: 1px solid transparent; border-radius: .25rem; background: transparent; color: var(--ink); font-weight: 700; }
+.page-breadcrumbs select:hover, .page-breadcrumbs select:focus-visible { border-color: var(--control); background: var(--sheet); }
 .saved { overflow-wrap: anywhere; }
 .presence { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem; min-inline-size: 0; }
 .presence .live, .presence .off { margin-inline-end: .3rem; font-size: .8125rem; font-weight: 600; }

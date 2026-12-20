@@ -15,6 +15,8 @@ import { Dialog, Icon } from './workspaceUI';
 import { filterCommandItems } from './commandPalette';
 import { applyTheme } from './theme';
 import { readSidebarPreferences, recordRecentPage, toggleId, writeSidebarPreferences } from './sidebarPreferences';
+import PageBreadcrumbs from './PageBreadcrumbs';
+import { findPageContext } from './pageContext';
 
 const DatabasePage = lazy(() => import('./DatabasePage'));
 const go = p => { location.hash = p; };
@@ -354,6 +356,7 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
   }
   const currentTree = treeView?.workspaceId === workspaceId ? treeView : null;
   const tree = currentTree?.pages ?? [];
+  const activePageContext = pageId ? findPageContext(tree, pageId) : undefined;
   const hasWorkspaces = workspaces !== null;
   const viewTitle = pageId ? linkedPage?.title || route.title : route.title;
   const drawerOpen = narrow && overlay === 'navigation';
@@ -656,7 +659,7 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
             ? <><p role="alert">Could not load your workspaces. {workspaceError}</p><button className="btn dark" onClick={reloadWorkspaces}>Retry workspaces</button></>
             : <Skeleton label="Loading workspace..." lines={3} />}</div>
             : pageId ? linkedPage?.workspaceId === ws.id
-              ? <Editor key={`${ws.id}:${pageId}`} pageId={pageId} ws={ws} user={user} go={go} dirty={dirty} socket={socket} commentCount={commentCounts[pageId] ?? 0} onCommentCountChange={setPageCommentCount} />
+              ? <Editor key={`${ws.id}:${pageId}`} pageId={pageId} ws={ws} user={user} go={go} dirty={dirty} socket={socket} pageTrail={activePageContext?.trail} pageSiblings={activePageContext?.siblings} commentCount={commentCounts[pageId] ?? 0} onCommentCountChange={setPageCommentCount} />
               : <div className="doc">{linkedPage
                 ? <><p role="alert">{linkedPage.error || 'This page is no longer available in your workspaces.'}</p><button className="btn ghost" onClick={() => retryPage(n => n + 1)}>Retry page</button></>
                 : <Skeleton label="Opening page..." lines={4} />}</div>

@@ -18,6 +18,7 @@ import PageMenu from './PageMenu';
 import { safeWebImageUrl } from './pageDisplay';
 import { extractTakeaways, formatTakeaways } from './takeaways';
 import { readPageDisplayPreferences, writePageDisplayPreferences, type PageDisplayPreferences } from './pageDisplayPreferences';
+import PageBreadcrumbs from './PageBreadcrumbs';
 import VersionHistoryDialog from './VersionHistory';
 import type { SavedNoteBlock } from './noteChanges';
 import { fromNoteDocument, noteIds, noteSchema, toNoteDocument, type NoteBlock } from './noteDocument';
@@ -186,7 +187,7 @@ function applySnapshot(view: EditorView, doc: PMNode, resetHistory: boolean) {
   if (tr.docChanged) view.dispatch(tr);
 }
 
-function NoteSurface({ page, rowTitle, initial, pageId, ws, user, dirty, socket, go, unavailable, commentCount, onCommentCountChange }: EditorProps & {
+function NoteSurface({ page, rowTitle, initial, pageId, ws, user, dirty, socket, go, pageTrail, pageSiblings, unavailable, commentCount, onCommentCountChange }: EditorProps & {
   page: Page; initial: SavedNoteBlock[]; unavailable: (message: string) => void;
 }) {
   const [title, setTitle] = useState(page.title);
@@ -495,7 +496,7 @@ function NoteSurface({ page, rowTitle, initial, pageId, ws, user, dirty, socket,
   const issue = phase.phase === 'failed' || phase.phase === 'conflict';
   return <>
     <header className="topbar">
-      <span className="crumb">{ws.name} / <b>{title}</b></span>
+      <PageBreadcrumbs workspaceName={ws.name} trail={pageTrail ?? [{ id: pageId, title }]} siblings={pageSiblings ?? [{ id: pageId, title }]} currentId={pageId} go={go} />
       <span className="saved" aria-live="polite">{phase.phase === 'saved' ? 'All block changes saved' : phase.phase === 'saving' ? 'Saving note...' : 'Unsaved block changes'}</span>
       <span className="presence"><span className={live === 'Live' ? 'live' : 'off'}>{live}</span>
         {people.map(person => <span key={person.userId} className="av" style={{ borderColor: person.color }} role="img" aria-label={person.name + (person.userId === user.id ? ' (you)' : '')} title={person.name}>{person.name[0]}</span>)}
