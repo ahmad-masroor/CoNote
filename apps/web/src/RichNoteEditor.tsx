@@ -19,6 +19,7 @@ import { safeWebImageUrl } from './pageDisplay';
 import { extractTakeaways, formatTakeaways } from './takeaways';
 import { readPageDisplayPreferences, writePageDisplayPreferences, type PageDisplayPreferences } from './pageDisplayPreferences';
 import PageBreadcrumbs from './PageBreadcrumbs';
+import PageProvenance from './PageProvenance';
 import VersionHistoryDialog from './VersionHistory';
 import type { SavedNoteBlock } from './noteChanges';
 import { fromNoteDocument, noteIds, noteSchema, toNoteDocument, type NoteBlock } from './noteDocument';
@@ -529,6 +530,7 @@ function NoteSurface({ page, rowTitle, initial, pageId, ws, user, dirty, socket,
     <article className={`doc rich-note${displayPreferences.fullWidth ? ' page-full-width' : ''}${displayPreferences.font === 'serif' ? ' page-font-serif' : ''}`}>
       {coverImage && <img className="page-cover" src={coverImage} alt="" loading="lazy" />}
       {rowTitle === undefined && <div className="page-title-row">{pageMeta.icon && <span className="page-icon" aria-hidden="true">{pageMeta.icon}</span>}<input className="title" value={title} readOnly={ro} aria-label="Page title" onChange={event => setTitle(event.target.value)} onBlur={saveTitle} /></div>}
+      <PageProvenance pageId={pageId} socket={socket} />
       {statusError && <p className="err" role="alert">{statusError}</p>}
       {syncError && <div className="save-issue"><p role="alert">Could not refresh this note. {syncError}</p><button className="btn ghost" onClick={() => sync.current?.refresh()}>Retry refresh</button></div>}
       {issue && <div className="save-issue">

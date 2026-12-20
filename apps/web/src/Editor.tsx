@@ -14,6 +14,7 @@ import { YjsEditor, type YjsPresenceUser } from './yjs-editor';
 import { extractTakeaways, formatTakeaways } from './takeaways';
 import { readPageDisplayPreferences, writePageDisplayPreferences, type PageDisplayPreferences } from './pageDisplayPreferences';
 import PageBreadcrumbs from './PageBreadcrumbs';
+import PageProvenance from './PageProvenance';
 const RichNoteEditor = lazy(() => import('./RichNoteEditor'));
 
 const TYPES: [BlockT['type'], string][] = [['paragraph', 'Text'], ['heading_1', 'Heading 1'], ['heading_2', 'Heading 2'], ['heading_3', 'Heading 3'], ['bullet_list', 'Bulleted list'], ['numbered_list', 'Numbered list'], ['checklist', 'To-do'], ['code_block', 'Code'], ['quote', 'Quote'], ['callout', 'Callout'], ['divider', 'Divider']];
@@ -491,6 +492,7 @@ function LegacyEditor({ pageId, rowTitle, ws, user, go, dirty, socket, pageTrail
     <article className={`doc${displayPreferences.fullWidth ? ' page-full-width' : ''}${displayPreferences.font === 'serif' ? ' page-font-serif' : ''}`} ref={doc}>
       {coverImage && <img className="page-cover" src={coverImage} alt="" loading="lazy" />}
       {rowTitle === undefined && <div className="page-title-row">{page.icon && <span className="page-icon" aria-hidden="true">{page.icon}</span>}<input className="title" value={page.title} readOnly={ro} aria-label="Page title" onChange={e => setPage({ ...page, title: e.target.value })} onBlur={saveTitle} /></div>}
+      <PageProvenance pageId={pageId} socket={socket} />
       {loadError && <><p className="err" role="alert">Could not refresh this page. {loadError}</p><button className="btn ghost" onClick={retry}>Retry page</button></>}
       {note && <p className="err" role="alert">{note}</p>}
       {displayed.map((b, i) => {
