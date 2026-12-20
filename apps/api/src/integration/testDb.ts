@@ -9,6 +9,7 @@ import {
   DatabaseRowModel,
   DatabaseViewModel
 } from '../modules/databases/databases.model.js';
+import { BoardLayoutModel } from '../modules/board/board.model.js';
 import { WorkspaceInviteModel } from '../modules/invites/invites.model.js';
 import { PageTemplateModel } from '../modules/templates/templates.model.js';
 import { ImportRecordModel } from '../modules/imports/imports.model.js';
@@ -92,7 +93,8 @@ export async function connectTestDatabase(): Promise<string> {
     NotificationModel.syncIndexes(),
     ImportRecordModel.syncIndexes(),
     WorkspaceInviteModel.syncIndexes(),
-    PageTemplateModel.syncIndexes()
+    PageTemplateModel.syncIndexes(),
+    BoardLayoutModel.syncIndexes()
   ]);
 
   return actualDbName;
@@ -112,6 +114,7 @@ export async function clearTestDatabase(): Promise<void> {
     ImportRecordModel.deleteMany({}).exec(),
     WorkspaceInviteModel.deleteMany({}).exec(),
     PageTemplateModel.deleteMany({}).exec(),
+    BoardLayoutModel.deleteMany({}).exec(),
     NotificationModel.deleteMany({}).exec(),
     VersionSnapshotModel.deleteMany({}).exec(),
     ShareLinkModel.deleteMany({}).exec(),

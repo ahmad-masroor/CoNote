@@ -224,6 +224,39 @@ describe('Phase 5 and 6 features', () => {
     expect(created.map((item: { pageId: string }) => item.pageId)).toEqual([pageId]);
   });
 
+  it('builds board cards with previews and editors, and keeps each person\'s spaces private', async () => {
+    const { owner, base, pageId } = await setup();
+    const { randomUUID } = await import('node:crypto');
+    const id = randomUUID(), next = randomUUID();
+    await request(app).post(`/api/v1/pages/${pageId}/blocks/batch`).set(owner.auth).send({ batchId: randomUUID(), edits: [
+      { kind: 'insert', id, afterBlockId: null, type: 'heading_1', content: 'Heading is not a preview', properties: {} },
+      { kind: 'insert', id: next, afterBlockId: id, type: 'paragraph', content: 'First line of the plan', properties: {} }
+    ] });
+    const database = await request(app).post(`${base}/databases`).set(owner.auth).send({ name: 'Tasks' });
+    await request(app).post(`/api/v1/databases/${database.body.data.id}/rows`).set(owner.auth).send({ properties: { title: 'Row' } });
+
+    const board = await request(app).get(`${base}/board`).set(owner.auth);
+    expect(board.status).toBe(200);
+    expect(board.body.data.cards).toHaveLength(1);
+    expect(board.body.data.cards[0]).toMatchObject({
+      id: pageId, title: 'Plan', snippet: 'First line of the plan', blockCount: 2,
+      lastEditor: { id: owner.id, name: 'owner' }, creator: { id: owner.id }
+    });
+
+    const friend = await register('friend');
+    await join(base, owner, friend.email, 'member');
+    const layout = { sections: [{ id: 'launch', title: 'Launch', color: 'clay', pageIds: [pageId] }] };
+    expect((await request(app).put(`${base}/board-layout`).set(owner.auth).send(layout)).status).toBe(200);
+    expect((await request(app).get(`${base}/board-layout`).set(owner.auth)).body.data).toEqual(layout);
+    expect((await request(app).get(`${base}/board-layout`).set(friend.auth)).body.data).toEqual({ sections: [] });
+
+    const twice = { sections: [layout.sections[0], { id: 'other', title: 'Other', color: 'moss', pageIds: [pageId] }] };
+    expect((await request(app).put(`${base}/board-layout`).set(owner.auth).send(twice)).status).toBe(400);
+    const outsider = await register('outsider');
+    expect((await request(app).get(`${base}/board`).set(outsider.auth)).status).toBe(403);
+    expect((await request(app).put(`${base}/board-layout`).set(outsider.auth).send(layout)).status).toBe(403);
+  });
+
   it('saves a 1000 block page and reads it back quickly', async () => {
     const { owner, pageId } = await setup();
     const { randomUUID } = await import('node:crypto');

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   AcceptInviteRequestSchema,
   ActivityQuerySchema,
+  BoardLayoutSchema,
   CreateInviteRequestSchema,
   CreatePageTemplateRequestSchema,
   MAX_ZIP_BYTES
@@ -13,6 +14,7 @@ import { validateRequest } from '../../middleware/validate.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import { importZipIntoWorkspace } from '../imports/zipImport.service.js';
 import { listWorkspaceActivity } from '../activity/activity.service.js';
+import { getBoard, getBoardLayout, saveBoardLayout } from '../board/board.service.js';
 import { acceptInvite, createInvite, listInvites, revokeInvite } from '../invites/invites.service.js';
 import { createTemplate, deleteTemplate, listTemplates } from '../templates/templates.service.js';
 
@@ -40,6 +42,14 @@ const guard = [requireAuth, limiter];
 workspaceExtrasRouter.get('/:id/activity', ...guard,
   validateRequest({ params: workspaceParams, query: ActivityQuerySchema }),
   handle(200, req => listWorkspaceActivity(req.params.id, req.user!.id, Number(req.query.limit))));
+
+workspaceExtrasRouter.get('/:id/board', ...guard, validateRequest({ params: workspaceParams }),
+  handle(200, req => getBoard(req.params.id, req.user!.id)));
+workspaceExtrasRouter.get('/:id/board-layout', ...guard, validateRequest({ params: workspaceParams }),
+  handle(200, req => getBoardLayout(req.params.id, req.user!.id)));
+workspaceExtrasRouter.put('/:id/board-layout', ...guard,
+  validateRequest({ params: workspaceParams, body: BoardLayoutSchema }),
+  handle(200, req => saveBoardLayout(req.params.id, req.user!.id, req.body)));
 
 workspaceExtrasRouter.get('/:id/templates', ...guard, validateRequest({ params: workspaceParams }),
   handle(200, req => listTemplates(req.params.id, req.user!.id)));
