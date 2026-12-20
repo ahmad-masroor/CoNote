@@ -18,3 +18,4 @@ export * from './preferences.js';
 export * from './templates.js';
 export * from './invites.js';
 export * from './activity.js';
+export * from './zip-import.js';
