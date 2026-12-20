@@ -56,7 +56,17 @@ export const UpdateProfileRequestSchema = z
       .min(1, 'Full name must not be empty')
       .max(100, 'Full name must be at most 100 characters')
       .optional(),
-    avatarUrl: z.string().trim().url('avatarUrl must be a valid URL').max(2048).nullable().optional(),
+    avatarUrl: z
+      .string()
+      .trim()
+      .url('avatarUrl must be a valid URL')
+      .max(2048)
+      .refine((value) => {
+        const protocol = new URL(value).protocol;
+        return protocol === 'http:' || protocol === 'https:';
+      }, 'avatarUrl must use HTTP or HTTPS')
+      .nullable()
+      .optional(),
     color: z.string().trim().regex(HEX_COLOR_REGEX, 'color must be a 6-digit hex color').optional()
   })
   .strict()
