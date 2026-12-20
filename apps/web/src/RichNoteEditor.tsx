@@ -17,6 +17,7 @@ import NoteFormatting from './NoteFormatting';
 import PageMenu from './PageMenu';
 import { safeWebImageUrl } from './pageDisplay';
 import { extractTakeaways, formatTakeaways } from './takeaways';
+import { readPageDisplayPreferences, writePageDisplayPreferences, type PageDisplayPreferences } from './pageDisplayPreferences';
 import VersionHistoryDialog from './VersionHistory';
 import type { SavedNoteBlock } from './noteChanges';
 import { fromNoteDocument, noteIds, noteSchema, toNoteDocument, type NoteBlock } from './noteDocument';
@@ -190,6 +191,7 @@ function NoteSurface({ page, rowTitle, initial, pageId, ws, user, dirty, socket,
 }) {
   const [title, setTitle] = useState(page.title);
   const [pageMeta, setPageMeta] = useState({ icon: page.icon, coverUrl: page.coverUrl });
+  const [displayPreferences, setDisplayPreferences] = useState<PageDisplayPreferences>(() => readPageDisplayPreferences(user.id, pageId));
   const coverImage = safeWebImageUrl(pageMeta.coverUrl);
   useEffect(() => {
     const onPageUpdated = (event: { page?: Page }) => {
@@ -481,6 +483,11 @@ function NoteSurface({ page, rowTitle, initial, pageId, ws, user, dirty, socket,
     finally { setTakeawaysBusy(false); }
   }
 
+  function updateDisplayPreferences(next: PageDisplayPreferences) {
+    setDisplayPreferences(next);
+    writePageDisplayPreferences(user.id, pageId, next);
+  }
+
   const activeView = view && !view.isDestroyed ? view : null;
   const current = activeView && atBlock(activeView.state).block;
   const query = !ro && activeView && slashQuery(activeView);
@@ -495,6 +502,7 @@ function NoteSurface({ page, rowTitle, initial, pageId, ws, user, dirty, socket,
       </span>
       <PageMenu pageId={pageId} pageTitle={title} pageIcon={pageMeta.icon} pageCoverUrl={pageMeta.coverUrl}
         onPageMetadataChange={metadata => setPageMeta({ icon: metadata.icon ?? null, coverUrl: metadata.coverUrl ?? null })}
+        displayPreferences={displayPreferences} onDisplayPreferencesChange={updateDisplayPreferences}
         workspace={ws} user={user} socket={socket} go={go} canWrite={!ro} />
       <button type="button" className="btn ghost" onClick={() => setHistoryOpen(true)}>History</button>
       {!ro && <button type="button" className="btn ghost" disabled={takeawaysBusy || phase.phase !== 'saved'} onClick={() => void createTakeaways()}>{takeawaysBusy ? 'Creating takeaways…' : 'Key takeaways'}</button>}
@@ -517,7 +525,7 @@ function NoteSurface({ page, rowTitle, initial, pageId, ws, user, dirty, socket,
     />
     <div className={`editor-with-panel${commentsOpen ? ' comments-open' : ''}`}>
       <div className="editor-main">
-    <article className="doc rich-note">
+    <article className={`doc rich-note${displayPreferences.fullWidth ? ' page-full-width' : ''}${displayPreferences.font === 'serif' ? ' page-font-serif' : ''}`}>
       {coverImage && <img className="page-cover" src={coverImage} alt="" loading="lazy" />}
       {rowTitle === undefined && <div className="page-title-row">{pageMeta.icon && <span className="page-icon" aria-hidden="true">{pageMeta.icon}</span>}<input className="title" value={title} readOnly={ro} aria-label="Page title" onChange={event => setTitle(event.target.value)} onBlur={saveTitle} /></div>}
       {statusError && <p className="err" role="alert">{statusError}</p>}

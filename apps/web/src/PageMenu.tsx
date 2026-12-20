@@ -12,6 +12,7 @@ import { useToast } from './appShell';
 import ShareDialog from './ShareDialog';
 import { Dialog, Icon } from './workspaceUI';
 import './pageMenu.css';
+import type { PageDisplayPreferences } from './pageDisplayPreferences';
 
 function safeFileName(title: string): string {
   const cleaned = title
@@ -44,6 +45,8 @@ export interface PageMenuProps {
   pageIcon: string | null;
   pageCoverUrl: string | null;
   onPageMetadataChange: (metadata: Pick<Page, 'icon' | 'coverUrl'>) => void;
+  displayPreferences: PageDisplayPreferences;
+  onDisplayPreferencesChange: (preferences: PageDisplayPreferences) => void;
 }
 
 export default function PageMenu({
@@ -56,7 +59,9 @@ export default function PageMenu({
   canWrite,
   pageIcon,
   pageCoverUrl,
-  onPageMetadataChange
+  onPageMetadataChange,
+  displayPreferences,
+  onDisplayPreferencesChange
 }: PageMenuProps) {
   const notify = useToast();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -189,6 +194,8 @@ export default function PageMenu({
       </button>
       {menuOpen && (
         <div className="page-menu-dropdown" id="page-menu" role="menu" aria-label="Page actions">
+          <button type="button" role="menuitemcheckbox" aria-checked={displayPreferences.fullWidth} onClick={() => onDisplayPreferencesChange({ ...displayPreferences, fullWidth: !displayPreferences.fullWidth })}>Full width</button>
+          <button type="button" role="menuitemcheckbox" aria-checked={displayPreferences.font === 'serif'} onClick={() => onDisplayPreferencesChange({ ...displayPreferences, font: displayPreferences.font === 'serif' ? 'sans' : 'serif' })}>Serif page font</button>
           <button
             type="button"
             role="menuitem"

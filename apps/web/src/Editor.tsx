@@ -12,6 +12,7 @@ import { expectedEditorLength, readEditorText } from './editorText';
 import { createPageBlocks } from './pageBlocks';
 import { YjsEditor, type YjsPresenceUser } from './yjs-editor';
 import { extractTakeaways, formatTakeaways } from './takeaways';
+import { readPageDisplayPreferences, writePageDisplayPreferences, type PageDisplayPreferences } from './pageDisplayPreferences';
 const RichNoteEditor = lazy(() => import('./RichNoteEditor'));
 
 const TYPES: [BlockT['type'], string][] = [['paragraph', 'Text'], ['heading_1', 'Heading 1'], ['heading_2', 'Heading 2'], ['heading_3', 'Heading 3'], ['bullet_list', 'Bulleted list'], ['numbered_list', 'Numbered list'], ['checklist', 'To-do'], ['code_block', 'Code'], ['quote', 'Quote'], ['callout', 'Callout'], ['divider', 'Divider']];
@@ -148,6 +149,7 @@ export default function Editor(props: EditorProps) {
 
 function LegacyEditor({ pageId, rowTitle, ws, user, go, dirty, socket, commentCount, onCommentCountChange }: EditorProps) {
   const [page, setPage] = useState<Page | null>(null), [blocks, setBlocks] = useState<BlockT[]>([]), [people, setPeople] = useState<UserPresence[]>([]);
+  const [displayPreferences, setDisplayPreferences] = useState<PageDisplayPreferences>(() => readPageDisplayPreferences(user.id, pageId));
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentBlockId, setCommentBlockId] = useState<string | null>(null);
   const [deepLinkComment, setDeepLinkComment] = useState<string | null>(null);
@@ -167,6 +169,10 @@ function LegacyEditor({ pageId, rowTitle, ws, user, go, dirty, socket, commentCo
   const focus = useRef<{ id: string; from: Element | null } | null>(null);
   const ro = !ws.role || ws.role === 'guest' || ws.isArchived;
   const coverImage = safeWebImageUrl(page?.coverUrl);
+  const updateDisplayPreferences = (next: PageDisplayPreferences) => {
+    setDisplayPreferences(next);
+    writePageDisplayPreferences(user.id, pageId, next);
+  };
 
   useEffect(() => {
     const onPageUpdated = (event: { page?: Page }) => {
@@ -459,6 +465,7 @@ function LegacyEditor({ pageId, rowTitle, ws, user, go, dirty, socket, commentCo
         {people.map(p => <span key={p.userId} className="av" style={{ borderColor: p.color }} role="img" aria-label={p.name + (p.userId === user.id ? ' (you)' : '')} title={p.name}>{p.name[0]}</span>)}</span>
       <PageMenu pageId={pageId} pageTitle={page.title} pageIcon={page.icon} pageCoverUrl={page.coverUrl}
         onPageMetadataChange={metadata => setPage(current => current ? { ...current, ...metadata } : current)}
+        displayPreferences={displayPreferences} onDisplayPreferencesChange={updateDisplayPreferences}
         workspace={ws} user={user} socket={socket} go={go} canWrite={!ro} />
       <button type="button" className="btn ghost" onClick={() => setHistoryOpen(true)}>History</button>
       {!ro && <button type="button" className="btn ghost" disabled={takeawaysBusy || drafts.size > 0 || !!composingBlock} onClick={() => void createTakeaways()}>{takeawaysBusy ? 'Creating takeaways…' : 'Key takeaways'}</button>}
@@ -479,7 +486,7 @@ function LegacyEditor({ pageId, rowTitle, ws, user, go, dirty, socket, commentCo
     />
     <div className={`editor-with-panel${commentsOpen ? ' comments-open' : ''}`}>
       <div className="editor-main">
-    <article className="doc" ref={doc}>
+    <article className={`doc${displayPreferences.fullWidth ? ' page-full-width' : ''}${displayPreferences.font === 'serif' ? ' page-font-serif' : ''}`} ref={doc}>
       {coverImage && <img className="page-cover" src={coverImage} alt="" loading="lazy" />}
       {rowTitle === undefined && <div className="page-title-row">{page.icon && <span className="page-icon" aria-hidden="true">{page.icon}</span>}<input className="title" value={page.title} readOnly={ro} aria-label="Page title" onChange={e => setPage({ ...page, title: e.target.value })} onBlur={saveTitle} /></div>}
       {loadError && <><p className="err" role="alert">Could not refresh this page. {loadError}</p><button className="btn ghost" onClick={retry}>Retry page</button></>}
