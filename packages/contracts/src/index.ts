@@ -16,3 +16,4 @@ export * from './notifications.js';
 export * from './trash.js';
 export * from './preferences.js';
 export * from './templates.js';
+export * from './invites.js';
