@@ -12,6 +12,8 @@ import TrashPage from './TrashPage';
 import SettingsPage from './SettingsPage';
 import { matchRoute, type RouteMatch } from './route';
 import { Dialog, Icon } from './workspaceUI';
+import { filterCommandItems } from './commandPalette';
+import { applyTheme } from './theme';
 
 const DatabasePage = lazy(() => import('./DatabasePage'));
 const go = p => { location.hash = p; };
@@ -150,7 +152,10 @@ function PageNode({ n, depth, active, closed, toggle, add, follow, commentCounts
   </li>;
 }
 
-function Search({ ws, open, close, follow }: { ws: Workspace; open: boolean; close: () => void; follow: FollowLink }) {
+function Search({ ws, tree, open, close, follow, newPage, canCreate }: {
+  ws: Workspace; tree: PageTreeNode[]; open: boolean; close: () => void; follow: FollowLink;
+  newPage: (parent: string | null) => Promise<void>; canCreate: boolean;
+}) {
   const [text, setText] = useState('');
   const [result, setResult] = useState<{ query: string; items?: SearchResultItem[] }>();
   const [attempt, retry] = useState(0);
@@ -168,6 +173,17 @@ function Search({ ws, open, close, follow }: { ws: Workspace; open: boolean; clo
   }, [query, open, ws.id, attempt]);
   const current = result?.query === query ? result : undefined;
   const items = current?.items;
+  const actions = filterCommandItems([
+    { id: 'new-page', label: 'New page', keywords: 'create document note', run: () => { close(); void newPage(null); }, enabled: canCreate },
+    { id: 'invite', label: 'Invite or manage members', keywords: 'teammate access role', run: () => { close(); go('/members'); }, enabled: true },
+    { id: 'trash', label: 'Open trash', keywords: 'deleted restore', run: () => { close(); go('/trash'); }, enabled: true },
+    { id: 'settings', label: 'Open settings', keywords: 'profile workspace appearance', run: () => { close(); go('/settings'); }, enabled: true },
+    { id: 'theme', label: 'Toggle light or dark theme', keywords: 'appearance color mode', run: () => {
+      close();
+      applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+    }, enabled: true }
+  ], query);
+  const recentPages = !query ? flat(tree).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()).slice(0, 5) : [];
   return (
     <Dialog className="palette" open={open} onDismiss={close} aria-labelledby="search-heading">
       <div className="palette-head"><h2 id="search-heading">Search workspace</h2>
@@ -179,6 +195,13 @@ function Search({ ws, open, close, follow }: { ws: Workspace; open: boolean; clo
         : !current ? 'Searching...' : !items ? 'Could not search this workspace.'
         : items.length ? `${items.length} ${items.length === 1 ? 'result' : 'results'} shown` : `No results for "${query}".`}</p>
       {current && !items && <button className="btn ghost search-retry" onClick={() => { setResult(undefined); retry(n => n + 1); }}>Retry search</button>}
+      {actions.length > 0 && <section className="palette-actions" aria-labelledby="palette-actions-heading">
+        <h3 id="palette-actions-heading">Actions</h3>
+        {actions.map(action => <button type="button" key={action.id} disabled={!action.enabled} onClick={action.run}><span>{action.label}</span><small>{action.keywords.split(' ')[0]}</small></button>)}
+      </section>}
+      {recentPages.length > 0 && <section className="palette-recents" aria-label="Recently edited pages"><h3>Recent pages</h3>
+        {recentPages.map(page => <a key={page.id} href={`#/p/${page.id}`} onClick={follow}><Icon name="page" />{page.title}</a>)}
+      </section>}
       {Boolean(items?.length) && <ul className="search-results" aria-label="Search results">{items.map(item => (
         <li key={item.blockId ?? item.pageId}><a href={`#/p/${item.pageId}`} onClick={follow}>
           <Icon name="page" /><span><b>{item.pageTitle}</b>{item.snippet && <span>{item.snippet}</span>}</span><Icon name="arrow" />
@@ -594,7 +617,7 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
             : <Dashboard tree={tree} newPage={canEdit ? newPage : undefined} />}
         </main>
       </div>
-      {ws && <Search key={ws.id} ws={ws} open={overlay === 'search'} close={dismiss} follow={follow} />}
+      {ws && <Search key={ws.id} ws={ws} tree={tree} open={overlay === 'search'} close={dismiss} follow={follow} newPage={newPage} canCreate={canEdit} />}
     </div>
   );
 }
