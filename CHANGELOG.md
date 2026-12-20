@@ -1,0 +1,17 @@
+# Changelog
+
+## Unreleased
+
+### Added
+
+- Profile and workspace settings, workspace role management, theme selection, command palette actions, page icon and cover controls, keyboard shortcuts help, and sidebar favorites/recents/collapse persistence.
+- A Phase 5–7 status note documenting implemented features, verification, saved design decisions, and remaining work.
+
+### Security and deployment
+
+- Page cover and user avatar URLs accept only HTTP(S) schemes.
+- Deployment guidance documents the same-site refresh cookie setup and the GridFS storage limit on MongoDB Atlas M0.
+
+### Verification
+
+- Typecheck, automated unit/API tests, and production build pass on the current local checkout. Manual browser, two-session realtime, and release accessibility checks remain outstanding.

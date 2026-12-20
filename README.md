@@ -147,6 +147,18 @@ npm run build
   - [Architecture Decision Records (`docs/planning/DECISIONS.md`)](./docs/planning/DECISIONS.md)
   - [Frontend Upgrade Backlog (`docs/planning/FRONTEND_UPGRADE_BACKLOG.md`)](./docs/planning/FRONTEND_UPGRADE_BACKLOG.md)
 
+## Release screenshot checklist
+
+Before publishing a release, capture current screenshots for:
+
+- [ ] Workspace overview and nested page navigation
+- [ ] Rich editor with comments and version history
+- [ ] Database table and at least one alternate view
+- [ ] Share dialog and public read-only page
+- [ ] Notifications and trash recovery
+- [ ] Settings, members, and dark theme
+- [ ] Phone-width navigation and editor layout
+
 ---
 
 ## Contributing
