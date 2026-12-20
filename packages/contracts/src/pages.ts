@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+const SafeWebUrlSchema = z.string().trim().url('URL must be valid').max(2048).refine(value => {
+  const protocol = new URL(value).protocol;
+  return protocol === 'http:' || protocol === 'https:';
+}, 'URL must use HTTP or HTTPS');
+
 export const PageSchema = z.object({
   id: z.string(),
   workspaceId: z.string(),
@@ -35,7 +40,7 @@ export const CreatePageRequestSchema = z
       .default('Untitled'),
     parentPageId: z.string().trim().min(1).nullable().optional(),
     icon: z.string().trim().min(1).max(32).nullable().optional(),
-    coverUrl: z.string().trim().url('coverUrl must be a valid URL').max(2048).nullable().optional(),
+    coverUrl: SafeWebUrlSchema.nullable().optional(),
     orderIndex: z.number().int().nonnegative().optional()
   })
   .strict();
@@ -52,7 +57,7 @@ export const UpdatePageRequestSchema = z
       .optional(),
     parentPageId: z.string().trim().min(1).nullable().optional(),
     icon: z.string().trim().min(1).max(32).nullable().optional(),
-    coverUrl: z.string().trim().url('coverUrl must be a valid URL').max(2048).nullable().optional(),
+    coverUrl: SafeWebUrlSchema.nullable().optional(),
     orderIndex: z.number().int().nonnegative().optional()
   })
   .strict()
