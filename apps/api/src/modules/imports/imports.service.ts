@@ -4,7 +4,10 @@ import type {
   ImportBlocksResult,
   PageImportsResponse,
   ListPageImportsQuery,
-  ImportSourceType
+  ImportSourceType,
+  ChatTurnDto,
+  ImportPreview,
+  ImportTranscript
 } from '@conote/contracts';
 import { AppError } from '../../middleware/errorHandler.js';
 import { BlockModel, toBlockDto, type BlockLean } from '../blocks/blocks.model.js';
@@ -17,12 +20,62 @@ import {
   toImportRecordDto,
   type ImportRecordLean
 } from './imports.model.js';
-import { parseAiChatToBlocks } from './parsers/aiChat.parser.js';
+import { parseAiChatToBlocks, parseAiChatTurns } from './parsers/aiChat.parser.js';
 import { parseMarkdownToBlocks, type ParsedBlockDraft } from './parsers/markdown.parser.js';
-import { assertSafeObjectStructure, sanitizeFileName } from './parsers/sanitize.js';
+import { assertSafeObjectStructure, sanitizeFileName, sanitizeImportedText } from './parsers/sanitize.js';
 
 export const MAX_IMPORT_BLOCKS_PER_REQUEST = 500;
 export const MAX_BLOCKS_PER_PAGE = 5000;
+export const MAX_TRANSCRIPT_CHARS = 200_000;
+const PREVIEW_CHARS = 500;
+
+function boundTranscript(turns: ChatTurnDto[] = []) {
+  const kept: ChatTurnDto[] = [];
+  let used = 0;
+  let truncated = false;
+  for (const turn of turns) {
+    const text = sanitizeImportedText(turn.text, MAX_TRANSCRIPT_CHARS - used);
+    used += text.length;
+    truncated ||= turn.text.length > MAX_TRANSCRIPT_CHARS - used + text.length;
+    if (!text) break;
+    kept.push({ role: turn.role, text });
+  }
+  return { turns: kept, turnCount: kept.length, transcriptTruncated: truncated || kept.length < turns.length };
+}
+
+export async function previewAiChatImport(
+  pageId: string,
+  userId: string,
+  payload: unknown,
+  sourceType?: AiImportSource
+): Promise<ImportPreview> {
+  await assertPageAccess(pageId, userId, WORKSPACE_PERMISSIONS.EDIT_CONTENT, {
+    requireActiveWorkspace: true,
+    deletedPageBehavior: 'bad_request'
+  });
+  assertSafeObjectStructure(payload);
+  const parsed = parseAiChatTurns(payload, sourceType);
+  return {
+    sourceType: parsed.sourceType,
+    turns: parsed.turns.map(turn => ({ role: turn.role, text: turn.text.slice(0, PREVIEW_CHARS), conversation: turn.conversation })),
+    conversations: parsed.conversations
+  };
+}
+
+export async function getImportTranscript(pageId: string, recordId: string, userId: string): Promise<ImportTranscript> {
+  const { page } = await assertPageAccess(pageId, userId, WORKSPACE_PERMISSIONS.VIEW_WORKSPACE, {
+    requireActiveWorkspace: true,
+    deletedPageBehavior: 'not_found'
+  });
+  const record = await ImportRecordModel.findOne({ _id: recordId, pageId: page._id, workspaceId: page.workspaceId })
+    .select('+turns')
+    .lean<{ turns?: ChatTurnDto[]; transcriptTruncated?: boolean }>();
+  if (!record?.turns?.length) throw new AppError('No original transcript is stored for this import', 404, 'TRANSCRIPT_NOT_FOUND');
+  return {
+    turns: record.turns.map(({ role, text }) => ({ role, text })),
+    truncated: Boolean(record.transcriptTruncated)
+  };
+}
 
 export async function listPageImportRecords(pageId: string, userId: string, query: ListPageImportsQuery): Promise<PageImportsResponse> {
   const { page } = await assertPageAccess(pageId, userId, WORKSPACE_PERMISSIONS.VIEW_WORKSPACE, {
@@ -51,12 +104,13 @@ export async function listPageImportRecords(pageId: string, userId: string, quer
   };
 }
 
-async function persistImportedDrafts(options: {
+export async function persistImportedDrafts(options: {
   pageId: string;
   userId: string;
   sourceType: ImportSourceType;
   fileName: string;
   drafts: ParsedBlockDraft[];
+  turns?: ChatTurnDto[];
 }): Promise<ImportBlocksResult> {
   if (options.drafts.length === 0) {
     throw new AppError('Import content did not produce any blocks', 400, 'INVALID_IMPORT_FORMAT');
@@ -140,7 +194,8 @@ async function persistImportedDrafts(options: {
       options.sourceType === 'markdown' ? 'import.md' : `${options.sourceType}-export.json`
     ),
     blocksCreated: blockDtos.length,
-    importedBy: options.userId
+    importedBy: options.userId,
+    ...boundTranscript(options.turns)
   });
 
   const broadcaster = getRealtimeBroadcaster();
@@ -182,15 +237,16 @@ export async function importAiChatIntoPage(
   pageId: string,
   userId: string,
   payload: unknown,
-  options?: { sourceType?: AiImportSource; fileName?: string }
+  options?: { sourceType?: AiImportSource; fileName?: string; selectedTurns?: number[] }
 ): Promise<ImportBlocksResult> {
   assertSafeObjectStructure(payload);
-  const { sourceType, blocks } = parseAiChatToBlocks(payload, options?.sourceType);
+  const { sourceType, blocks, turns } = parseAiChatToBlocks(payload, options?.sourceType, options?.selectedTurns);
   return persistImportedDrafts({
     pageId,
     userId,
     sourceType,
     fileName: options?.fileName ?? `${sourceType}-export.json`,
-    drafts: blocks
+    drafts: blocks,
+    turns
   });
 }

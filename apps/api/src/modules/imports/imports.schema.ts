@@ -16,3 +16,10 @@ export const ImportPageParamSchema = z
     id: z.string().regex(OBJECT_ID_REGEX, 'Invalid page ID format')
   })
   .strict();
+
+export const ImportRecordParamSchema = z
+  .object({
+    id: z.string().regex(OBJECT_ID_REGEX, 'Invalid page ID format'),
+    recordId: z.string().regex(OBJECT_ID_REGEX, 'Invalid import record ID format')
+  })
+  .strict();

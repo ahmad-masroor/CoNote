@@ -3,8 +3,8 @@ import { config } from '../../config/index.js';
 import { createImportRateLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth } from '../../middleware/requireAuth.js';
 import { validateRequest } from '../../middleware/validate.js';
-import { importAiChatHandler, importMarkdownHandler, listPageImportsHandler } from './imports.controller.js';
-import { ImportPageParamSchema, ListPageImportsQuerySchema } from './imports.schema.js';
+import { importAiChatHandler, importMarkdownHandler, importTranscriptHandler, listPageImportsHandler, previewAiChatHandler } from './imports.controller.js';
+import { ImportPageParamSchema, ImportRecordParamSchema, ListPageImportsQuerySchema } from './imports.schema.js';
 
 export function createPageImportsRouter(): Router {
   const router = Router();
@@ -24,6 +24,23 @@ export function createPageImportsRouter(): Router {
     express.text({ type: ['text/markdown', 'text/plain'], limit }),
     express.raw({ type: ['multipart/form-data', 'application/octet-stream'], limit })
   ];
+
+  router.get(
+    '/:id/import-records/:recordId/transcript',
+    requireAuth,
+    limiter,
+    validateRequest({ params: ImportRecordParamSchema }),
+    importTranscriptHandler
+  );
+
+  router.post(
+    '/:id/import-ai-chat/preview',
+    requireAuth,
+    limiter,
+    express.json({ limit }),
+    validateRequest({ params: ImportPageParamSchema }),
+    previewAiChatHandler
+  );
 
   router.post(
     '/:id/import-ai-chat',
