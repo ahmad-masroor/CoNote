@@ -1,7 +1,27 @@
 import type { Block } from '@conote/contracts';
 import './blockView.css';
 
-export default function BlockView({ block }: { block: Block }) {
+/** Number of each numbered item within its run of consecutive numbered items. */
+export function numberBlocks(blocks: Block[]): Map<string, number> {
+  const numbers = new Map<string, number>();
+  let run = 0;
+  for (const block of blocks) {
+    run = block.type === 'numbered_list' ? run + 1 : 0;
+    if (run) numbers.set(block.id, run);
+  }
+  return numbers;
+}
+
+function safeUrl(value: unknown): string | null {
+  try {
+    const url = new URL(String(value));
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+export default function BlockView({ block, number = 1 }: { block: Block; number?: number }) {
   const text = block.content || (block.type === 'divider' ? '' : '');
   switch (block.type) {
     case 'table':
@@ -15,8 +35,10 @@ export default function BlockView({ block }: { block: Block }) {
     case 'file':
       return <p className="bv-block">{text || block.properties.alt || block.properties.fileName || 'Attachment'}</p>;
     case 'embed':
-    case 'bookmark':
-      return <p className="bv-block">{text} {block.properties.url}</p>;
+    case 'bookmark': {
+      const href = safeUrl(block.properties.url);
+      return <p className="bv-block">{text} {href ? <a href={href} target="_blank" rel="noopener noreferrer">{href}</a> : block.properties.url}</p>;
+    }
     case 'heading_1':
       return <h1 className="bv-block bv-h1">{text}</h1>;
     case 'heading_2':
@@ -33,7 +55,7 @@ export default function BlockView({ block }: { block: Block }) {
     case 'numbered_list':
       return (
         <p className="bv-block bv-list">
-          <span aria-hidden="true">1. </span>
+          <span aria-hidden="true">{number}. </span>
           {text}
         </p>
       );

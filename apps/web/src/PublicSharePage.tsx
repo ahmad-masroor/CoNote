@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { DuplicatePageResponse, SharedPageResponse, UserSummary, Workspace } from '@conote/contracts';
 import { api } from './api';
 import { Skeleton, useToast } from './appShell';
-import BlockView from './BlockView';
+import BlockView, { numberBlocks } from './BlockView';
 import './publicShare.css';
 
 interface ShareError {
@@ -204,7 +204,7 @@ export default function PublicSharePage({
               {data.blocks.length === 0 ? (
                 <p className="dim">This page has no content yet.</p>
               ) : (
-                data.blocks.map((block) => <BlockView key={block.id} block={block} />)
+                (() => { const numbers = numberBlocks(data.blocks); return data.blocks.map((block) => <BlockView key={block.id} block={block} number={numbers.get(block.id)} />); })()
               )}
             </div>
           </article>
