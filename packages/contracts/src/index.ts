@@ -15,3 +15,4 @@ export * from './chat-integrations.js';
 export * from './notifications.js';
 export * from './trash.js';
 export * from './preferences.js';
+export * from './templates.js';
