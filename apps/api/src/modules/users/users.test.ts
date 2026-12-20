@@ -131,6 +131,13 @@ describe('Users endpoints', () => {
     expect(bad.status).toBe(400);
     expect(bad.body.error.code).toBe('VALIDATION_ERROR');
 
+    const unsafeAvatar = await request(app)
+      .patch('/api/v1/users/me')
+      .set('Authorization', `Bearer ${aliceToken}`)
+      .send({ avatarUrl: 'javascript:alert(1)' });
+    expect(unsafeAvatar.status).toBe(400);
+    expect(unsafeAvatar.body.error.code).toBe('VALIDATION_ERROR');
+
     const res = await request(app)
       .patch('/api/v1/users/me')
       .set('Authorization', `Bearer ${aliceToken}`)
