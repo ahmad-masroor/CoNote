@@ -19,3 +19,15 @@
   .page-menu-dropdown button { min-block-size: 2.75rem; }
   .duplicate-dialog .btn { min-block-size: 2.75rem; }
 }
+.page-appearance-dialog { position: fixed; inset: clamp(1rem, 10dvh, 5rem) 0 auto; margin: 0 auto; inline-size: min(32rem, calc(100vi - 1.5rem)); max-inline-size: none; padding: 0; background: var(--paper); color: var(--ink); border: 1px solid var(--control); border-radius: .6rem; overflow: hidden; }
+.page-appearance-dialog .duplicate-head { padding: .9rem 1rem .6rem; }
+.page-appearance-dialog .duplicate-head h2 { margin: 0; font: 500 1.7rem/1.15 var(--serif); }
+.page-appearance-form { display: grid; gap: .75rem; padding: .5rem 1rem 1rem; }
+.page-appearance-form label { display: grid; gap: .3rem; font-size: .875rem; font-weight: 600; }
+.page-appearance-form input { min-block-size: 2.65rem; inline-size: 100%; padding: .45rem .6rem; border: 1px solid var(--control); border-radius: .3rem; background: var(--sheet); color: var(--ink); }
+.page-appearance-form .duplicate-actions { justify-content: flex-end; }
+.page-title-row { display: flex; align-items: center; gap: .65rem; }
+.page-title-row .title { min-inline-size: 0; flex: 1; }
+.page-icon { flex: none; font-size: clamp(1.8rem, 1.3rem + 1.5vi, 2.7rem); line-height: 1; }
+.page-cover { display: block; inline-size: 100%; max-block-size: 15rem; object-fit: cover; border: 1px solid var(--line); border-radius: .45rem; margin-block-end: 1rem; }
+@media (max-width: 53.75em) { .page-appearance-dialog .btn { min-block-size: 2.75rem; } }

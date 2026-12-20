@@ -5,6 +5,7 @@ import { api, YJS_WS_URL } from './api';
 import { useToast } from './appShell';
 import CommentsPanel, { readCommentDeepLink } from './CommentsPanel';
 import PageMenu from './PageMenu';
+import { safeWebImageUrl } from './pageDisplay';
 import VersionHistoryDialog from './VersionHistory';
 import { legacyEditable, blockSaveStatus, blockWithDraft, createBlockDrafts, type BlockDraft } from './blockDrafts';
 import { expectedEditorLength, readEditorText } from './editorText';
@@ -163,6 +164,15 @@ function LegacyEditor({ pageId, rowTitle, ws, user, go, dirty, socket, commentCo
   const doc = useRef<HTMLElement>(null);
   const focus = useRef<{ id: string; from: Element | null } | null>(null);
   const ro = !ws.role || ws.role === 'guest' || ws.isArchived;
+  const coverImage = safeWebImageUrl(page?.coverUrl);
+
+  useEffect(() => {
+    const onPageUpdated = (event: { page?: Page }) => {
+      if (event.page?.id === pageId) setPage(current => current ? { ...current, ...event.page } : current);
+    };
+    socket.on('server:page_updated', onPageUpdated);
+    return () => { socket.off('server:page_updated', onPageUpdated); };
+  }, [pageId, socket]);
 
   const apply = (block: BlockT, removed = false) => {
     if (!known.apply(block, removed)) return;
@@ -432,7 +442,9 @@ function LegacyEditor({ pageId, rowTitle, ws, user, go, dirty, socket, commentCo
       <span className="saved" aria-live="polite">{composingBlock && !hasDrafts ? 'Unsaved block changes' : blockSaveStatus(drafts)}</span>
       <span className="presence"><span className={live === 'Live' ? 'live' : 'off'}>{live}</span>
         {people.map(p => <span key={p.userId} className="av" style={{ borderColor: p.color }} role="img" aria-label={p.name + (p.userId === user.id ? ' (you)' : '')} title={p.name}>{p.name[0]}</span>)}</span>
-      <PageMenu pageId={pageId} pageTitle={page.title} workspace={ws} user={user} socket={socket} go={go} canWrite={!ro} />
+      <PageMenu pageId={pageId} pageTitle={page.title} pageIcon={page.icon} pageCoverUrl={page.coverUrl}
+        onPageMetadataChange={metadata => setPage(current => current ? { ...current, ...metadata } : current)}
+        workspace={ws} user={user} socket={socket} go={go} canWrite={!ro} />
       <button type="button" className="btn ghost" onClick={() => setHistoryOpen(true)}>History</button>
       <button type="button" className="btn ghost comment-toggle" aria-expanded={commentsOpen} aria-controls="comments-panel"
         onClick={() => setCommentsOpen(open => !open)}>
@@ -452,7 +464,8 @@ function LegacyEditor({ pageId, rowTitle, ws, user, go, dirty, socket, commentCo
     <div className={`editor-with-panel${commentsOpen ? ' comments-open' : ''}`}>
       <div className="editor-main">
     <article className="doc" ref={doc}>
-      {rowTitle === undefined && <input className="title" value={page.title} readOnly={ro} aria-label="Page title" onChange={e => setPage({ ...page, title: e.target.value })} onBlur={saveTitle} />}
+      {coverImage && <img className="page-cover" src={coverImage} alt="" loading="lazy" />}
+      {rowTitle === undefined && <div className="page-title-row">{page.icon && <span className="page-icon" aria-hidden="true">{page.icon}</span>}<input className="title" value={page.title} readOnly={ro} aria-label="Page title" onChange={e => setPage({ ...page, title: e.target.value })} onBlur={saveTitle} /></div>}
       {loadError && <><p className="err" role="alert">Could not refresh this page. {loadError}</p><button className="btn ghost" onClick={retry}>Retry page</button></>}
       {note && <p className="err" role="alert">{note}</p>}
       {displayed.map((b, i) => {

@@ -15,6 +15,7 @@ import CommentsPanel, { readCommentDeepLink } from './CommentsPanel';
 import type { EditorProps } from './Editor';
 import NoteFormatting from './NoteFormatting';
 import PageMenu from './PageMenu';
+import { safeWebImageUrl } from './pageDisplay';
 import VersionHistoryDialog from './VersionHistory';
 import type { SavedNoteBlock } from './noteChanges';
 import { fromNoteDocument, noteIds, noteSchema, toNoteDocument, type NoteBlock } from './noteDocument';
@@ -187,6 +188,15 @@ function NoteSurface({ page, rowTitle, initial, pageId, ws, user, dirty, socket,
   page: Page; initial: SavedNoteBlock[]; unavailable: (message: string) => void;
 }) {
   const [title, setTitle] = useState(page.title);
+  const [pageMeta, setPageMeta] = useState({ icon: page.icon, coverUrl: page.coverUrl });
+  const coverImage = safeWebImageUrl(pageMeta.coverUrl);
+  useEffect(() => {
+    const onPageUpdated = (event: { page?: Page }) => {
+      if (event.page?.id === pageId) setPageMeta({ icon: event.page.icon, coverUrl: event.page.coverUrl });
+    };
+    socket.on('server:page_updated', onPageUpdated);
+    return () => { socket.off('server:page_updated', onPageUpdated); };
+  }, [pageId, socket]);
   useEffect(() => { if (rowTitle !== undefined) setTitle(rowTitle); }, [rowTitle]);
   const [phase, setPhase] = useState<NoteSaveState>({ phase: 'saved' });
   const [statusError, setStatusError] = useState('');
@@ -466,7 +476,9 @@ function NoteSurface({ page, rowTitle, initial, pageId, ws, user, dirty, socket,
       <span className="presence"><span className={live === 'Live' ? 'live' : 'off'}>{live}</span>
         {people.map(person => <span key={person.userId} className="av" style={{ borderColor: person.color }} role="img" aria-label={person.name + (person.userId === user.id ? ' (you)' : '')} title={person.name}>{person.name[0]}</span>)}
       </span>
-      <PageMenu pageId={pageId} pageTitle={title} workspace={ws} user={user} socket={socket} go={go} canWrite={!ro} />
+      <PageMenu pageId={pageId} pageTitle={title} pageIcon={pageMeta.icon} pageCoverUrl={pageMeta.coverUrl}
+        onPageMetadataChange={metadata => setPageMeta({ icon: metadata.icon ?? null, coverUrl: metadata.coverUrl ?? null })}
+        workspace={ws} user={user} socket={socket} go={go} canWrite={!ro} />
       <button type="button" className="btn ghost" onClick={() => setHistoryOpen(true)}>History</button>
       <button type="button" className="btn ghost comment-toggle" aria-expanded={commentsOpen} aria-controls="comments-panel"
         onClick={() => setCommentsOpen(open => !open)}>
@@ -488,7 +500,8 @@ function NoteSurface({ page, rowTitle, initial, pageId, ws, user, dirty, socket,
     <div className={`editor-with-panel${commentsOpen ? ' comments-open' : ''}`}>
       <div className="editor-main">
     <article className="doc rich-note">
-      {rowTitle === undefined && <input className="title" value={title} readOnly={ro} aria-label="Page title" onChange={event => setTitle(event.target.value)} onBlur={saveTitle} />}
+      {coverImage && <img className="page-cover" src={coverImage} alt="" loading="lazy" />}
+      {rowTitle === undefined && <div className="page-title-row">{pageMeta.icon && <span className="page-icon" aria-hidden="true">{pageMeta.icon}</span>}<input className="title" value={title} readOnly={ro} aria-label="Page title" onChange={event => setTitle(event.target.value)} onBlur={saveTitle} /></div>}
       {statusError && <p className="err" role="alert">{statusError}</p>}
       {syncError && <div className="save-issue"><p role="alert">Could not refresh this note. {syncError}</p><button className="btn ghost" onClick={() => sync.current?.refresh()}>Retry refresh</button></div>}
       {issue && <div className="save-issue">

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type {
   DuplicatePageResponse,
   ExportPageJsonData,
+  Page,
   UserSummary,
   Workspace
 } from '@conote/contracts';
@@ -40,6 +41,9 @@ export interface PageMenuProps {
   socket: Socket;
   go: (path: string) => void;
   canWrite: boolean;
+  pageIcon: string | null;
+  pageCoverUrl: string | null;
+  onPageMetadataChange: (metadata: Pick<Page, 'icon' | 'coverUrl'>) => void;
 }
 
 export default function PageMenu({
@@ -49,7 +53,10 @@ export default function PageMenu({
   user,
   socket,
   go,
-  canWrite
+  canWrite,
+  pageIcon,
+  pageCoverUrl,
+  onPageMetadataChange
 }: PageMenuProps) {
   const notify = useToast();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -58,6 +65,11 @@ export default function PageMenu({
   const [includeChildren, setIncludeChildren] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   const [duplicateError, setDuplicateError] = useState('');
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [iconDraft, setIconDraft] = useState(pageIcon ?? '');
+  const [coverDraft, setCoverDraft] = useState(pageCoverUrl ?? '');
+  const [appearanceBusy, setAppearanceBusy] = useState(false);
+  const [appearanceError, setAppearanceError] = useState('');
   const [exporting, setExporting] = useState<'markdown' | 'json' | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -142,6 +154,25 @@ export default function PageMenu({
     }
   }
 
+  async function saveAppearance() {
+    if (!canWrite || appearanceBusy) return;
+    setAppearanceBusy(true);
+    setAppearanceError('');
+    try {
+      const updated = await api.patch<Page>(`/pages/${pageId}`, {
+        icon: iconDraft.trim() || null,
+        coverUrl: coverDraft.trim() || null
+      });
+      onPageMetadataChange({ icon: updated.icon, coverUrl: updated.coverUrl });
+      setAppearanceOpen(false);
+      notify('Page appearance saved.');
+    } catch (error) {
+      setAppearanceError((error as Error).message || 'Could not save page appearance.');
+    } finally {
+      setAppearanceBusy(false);
+    }
+  }
+
   return (
     <div className="page-menu-wrap" ref={wrapRef}>
       <button
@@ -185,6 +216,15 @@ export default function PageMenu({
             Print / Save as PDF
           </button>
           {canWrite && (
+            <button type="button" role="menuitem" onClick={() => {
+              setMenuOpen(false);
+              setIconDraft(pageIcon ?? '');
+              setCoverDraft(pageCoverUrl ?? '');
+              setAppearanceError('');
+              setAppearanceOpen(true);
+            }}>Page appearanceâ€¦</button>
+          )}
+          {canWrite && (
             <button
               type="button"
               role="menuitem"
@@ -209,6 +249,27 @@ export default function PageMenu({
         open={shareOpen}
         onClose={() => setShareOpen(false)}
       />
+
+      <Dialog
+        className="page-appearance-dialog"
+        open={appearanceOpen}
+        onDismiss={() => { if (!appearanceBusy) setAppearanceOpen(false); }}
+        aria-labelledby="page-appearance-heading"
+      >
+        <div className="duplicate-head">
+          <div><p className="eyebrow">Page details</p><h2 id="page-appearance-heading">Page appearance</h2></div>
+          <button type="button" className="icon-button" data-dialog-focus aria-label="Close page appearance" disabled={appearanceBusy} onClick={() => setAppearanceOpen(false)}><Icon name="close" /></button>
+        </div>
+        <div className="page-appearance-form">
+          <label>Page icon<input maxLength={32} value={iconDraft} disabled={appearanceBusy} onChange={event => setIconDraft(event.target.value)} placeholder="Emoji or short symbol" /></label>
+          <label>Cover image URL<input type="url" maxLength={2048} value={coverDraft} disabled={appearanceBusy} onChange={event => setCoverDraft(event.target.value)} placeholder="Optional HTTP or HTTPS image URL" /></label>
+          {appearanceError && <p className="err" role="alert">{appearanceError}</p>}
+          <div className="duplicate-actions">
+            <button type="button" className="btn ghost" disabled={appearanceBusy} onClick={() => setAppearanceOpen(false)}>Cancel</button>
+            <button type="button" className="btn dark" disabled={appearanceBusy} onClick={() => void saveAppearance()}>{appearanceBusy ? 'Saving...' : 'Save appearance'}</button>
+          </div>
+        </div>
+      </Dialog>
 
       <Dialog
         className="duplicate-dialog"
