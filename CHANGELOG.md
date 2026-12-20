@@ -6,6 +6,7 @@
 
 - Profile and workspace settings, workspace role management, theme selection, command palette actions, page icon and cover controls, keyboard shortcuts help, and sidebar favorites/recents/collapse persistence.
 - A local, extractive Key takeaways action for saved page content.
+- Page-level width/font preferences, nested breadcrumbs with sibling navigation, and four built-in starter page templates.
 - A Phase 5–7 status note documenting implemented features, verification, saved design decisions, and remaining work.
 
 ### Security and deployment

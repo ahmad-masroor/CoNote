@@ -9,6 +9,8 @@ This note records the verified implementation state on `final-features` as of 20
 - The command palette includes page creation, member management, trash, settings, theme actions, and recently edited pages. A keyboard help dialog is available with `?` and from the sidebar.
 - Pages support icon and cover editing. Cover URLs are restricted to HTTP(S), and the web renderer rejects unsafe historical values.
 - Sidebar favorites, recent pages, and collapsed page groups persist in local storage scoped by user ID and workspace ID. These preferences do not sync between devices.
+- Page full-width and serif type preferences are available from the page menu and persist in local storage per user and page. Breadcrumbs link to ancestors and provide a sibling-page selector.
+- Four built-in page templates (meeting notes, study notes, project plan, and weekly review) can create starter pages through existing page and block endpoints. Saving custom templates is not included.
 - Existing product areas include comments, notifications, sharing, trash, version history, database views, attachments, page links, and Markdown/chat import; see the Phase 1–4 feature notes for details.
 - The default AI choice is extractive/local and no model provider is configured. No Playwright dependency was added. The rationale and revisit triggers are in ADR-008 of `docs/planning/DECISIONS.md`.
 - Page editors offer a user-triggered local extractive **Key takeaways** action that appends a callout; it makes no external model or network request and waits for saved edits.
@@ -17,8 +19,8 @@ This note records the verified implementation state on `final-features` as of 20
 
 ### Phase 5
 
-- Server-synced page favorites/recents and collapse preferences; page tree drag/reorder; breadcrumbs with sibling navigation; page full-width/font settings and last-editor display.
-- Workspace page templates, save-as-template, onboarding tour, invite lifecycle polish, and notification preferences.
+- Server-synced page favorites/recents and collapse preferences; page tree drag/reorder; last-editor display.
+- Save-as-template, onboarding tour, invite lifecycle polish, and notification preferences.
 - A broader accessibility and phone-width pass remains necessary.
 
 ### Phase 6
@@ -36,7 +38,7 @@ This note records the verified implementation state on `final-features` as of 20
 ## Verification performed
 
 - `npm run typecheck`: passed.
-- `npm test`: passed (117 API tests and 57 web tests).
+- `npm test`: passed (117 API tests and 63 web tests).
 - `npm run build`: passed. Vite reports existing removable PURE-comment warnings in the bundled Zod source.
 - `npm run test:integration`: passed against a temporary local MongoDB 7 replica set (46 tests across 10 files).
 - Manual browser verification, two-session collaboration verification, and a release accessibility audit were not performed in this pass.

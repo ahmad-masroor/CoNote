@@ -95,6 +95,6 @@ The current upgrade plan uses phase 4 for editor extensions. See PHASE_4_EDITOR.
 
 ## Current final-features branch status (2026-12-20)
 
-Phase 5 has partial UI delivery: profile/workspace settings, membership role controls, theme modes, command palette actions, page icon/cover controls, keyboard shortcut help, and local sidebar favorites/recents/collapse persistence. Phase 5 remains incomplete; templates, page-tree drag/reorder, breadcrumbs, server-synced preferences, onboarding, and the accessibility walkthrough are still outstanding.
+Phase 5 has partial UI delivery: profile/workspace settings, membership role controls, theme modes, command palette actions, page icon/cover controls, page display preferences, keyboard shortcut help, local sidebar favorites/recents/collapse persistence, breadcrumbs, and four built-in templates. Phase 5 remains incomplete; custom template saving, page-tree drag/reorder, server-synced preferences, onboarding, invite lifecycle polish, and the accessibility walkthrough are still outstanding.
 
 Phases 6 and 7 remain incomplete. The non-LLM decision and no-Playwright decision are recorded in ADR-008. See `docs/features/PHASE_5_7_STATUS.md` for the remaining items and current verification results.
