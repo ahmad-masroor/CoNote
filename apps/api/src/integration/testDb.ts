@@ -9,12 +9,15 @@ import {
   DatabaseRowModel,
   DatabaseViewModel
 } from '../modules/databases/databases.model.js';
+import { WorkspaceInviteModel } from '../modules/invites/invites.model.js';
+import { PageTemplateModel } from '../modules/templates/templates.model.js';
 import { ImportRecordModel } from '../modules/imports/imports.model.js';
 import { ChatImportRecordModel } from '../modules/integrations/chatImportRecord.model.js';
 import { NotificationModel } from '../modules/notifications/notifications.model.js';
 import { PageModel } from '../modules/pages/pages.model.js';
 import { ShareLinkModel } from '../modules/sharing/sharing.model.js';
 import { UserModel } from '../modules/users/users.model.js';
+import { UserWorkspacePreferencesModel } from '../modules/users/userWorkspacePreferences.model.js';
 import { VersionSnapshotModel } from '../modules/versions/versions.model.js';
 import {
   WorkspaceMembershipModel,
@@ -76,6 +79,7 @@ export async function connectTestDatabase(): Promise<string> {
   // Ensure schema-defined unique and TTL indexes exist before assertions run.
   await Promise.all([
     UserModel.syncIndexes(),
+    UserWorkspacePreferencesModel.syncIndexes(),
     SessionModel.syncIndexes(),
     RefreshTokenModel.syncIndexes(),
     WorkspaceModel.syncIndexes(),
@@ -86,7 +90,9 @@ export async function connectTestDatabase(): Promise<string> {
     ShareLinkModel.syncIndexes(),
     VersionSnapshotModel.syncIndexes(),
     NotificationModel.syncIndexes(),
-    ImportRecordModel.syncIndexes()
+    ImportRecordModel.syncIndexes(),
+    WorkspaceInviteModel.syncIndexes(),
+    PageTemplateModel.syncIndexes()
   ]);
 
   return actualDbName;
@@ -104,6 +110,8 @@ export async function clearTestDatabase(): Promise<void> {
     DatabaseModel.deleteMany({}).exec(),
     ChatImportRecordModel.deleteMany({}).exec(),
     ImportRecordModel.deleteMany({}).exec(),
+    WorkspaceInviteModel.deleteMany({}).exec(),
+    PageTemplateModel.deleteMany({}).exec(),
     NotificationModel.deleteMany({}).exec(),
     VersionSnapshotModel.deleteMany({}).exec(),
     ShareLinkModel.deleteMany({}).exec(),
@@ -112,6 +120,7 @@ export async function clearTestDatabase(): Promise<void> {
     PageModel.deleteMany({}).exec(),
     WorkspaceMembershipModel.deleteMany({}).exec(),
     WorkspaceModel.deleteMany({}).exec(),
+    UserWorkspacePreferencesModel.deleteMany({}).exec(),
     RefreshTokenModel.deleteMany({}).exec(),
     SessionModel.deleteMany({}).exec(),
     UserModel.deleteMany({}).exec()

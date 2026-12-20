@@ -180,6 +180,50 @@ describe('Real-MongoDB API Integration Suite', () => {
     expect(membersAfter.body.data).toHaveLength(1);
   });
 
+  it('stores sidebar preferences per member and workspace in real MongoDB', async () => {
+    const ownerReg = await request(app).post('/api/v1/auth/register').send({
+      email: 'prefs.owner@example.com', password: 'PreferencesPass!123', fullName: 'Prefs Owner'
+    });
+    const guestReg = await request(app).post('/api/v1/auth/register').send({
+      email: 'prefs.guest@example.com', password: 'PreferencesPass!123', fullName: 'Prefs Guest'
+    });
+    const ownerToken = ownerReg.body.data.accessToken as string;
+    const guestToken = guestReg.body.data.accessToken as string;
+    const workspace = await request(app).post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${ownerToken}`).send({ name: 'Preferences Workspace' });
+    const workspaceId = workspace.body.data.id as string;
+    const joined = await request(app).post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set('Authorization', `Bearer ${ownerToken}`).send({ email: 'prefs.guest@example.com', role: 'guest' });
+    expect(joined.status).toBe(201);
+
+    const page = await request(app).post(`/api/v1/workspaces/${workspaceId}/pages`)
+      .set('Authorization', `Bearer ${ownerToken}`).send({ title: 'Preference target' });
+    const pageId = page.body.data.id as string;
+    const saved = await request(app).patch(`/api/v1/users/${workspaceId}/sidebar-preferences`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ favoritePageIds: [pageId], recentPageIds: [pageId] });
+    expect(saved.status).toBe(200);
+    expect(saved.body.data.favoritePageIds).toEqual([pageId]);
+
+    const readBack = await request(app).get(`/api/v1/users/${workspaceId}/sidebar-preferences`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(readBack.body.data).toEqual({
+      initialized: true, collapsedPageIds: [], favoritePageIds: [pageId], recentPageIds: [pageId]
+    });
+
+    const guestRead = await request(app).get(`/api/v1/users/${workspaceId}/sidebar-preferences`)
+      .set('Authorization', `Bearer ${guestToken}`);
+    expect(guestRead.status).toBe(200);
+    expect(guestRead.body.data.favoritePageIds).toEqual([]);
+
+    const outsider = await request(app).post('/api/v1/auth/register').send({
+      email: 'prefs.outsider@example.com', password: 'PreferencesPass!123', fullName: 'Prefs Outsider'
+    });
+    const denied = await request(app).get(`/api/v1/users/${workspaceId}/sidebar-preferences`)
+      .set('Authorization', `Bearer ${outsider.body.data.accessToken}`);
+    expect(denied.status).toBe(403);
+  });
+
   it('executes page tree lifecycle (create -> depth limit -> move -> delete -> restore with detach-to-root) against MongoDB', async () => {
     const reg = await request(app).post('/api/v1/auth/register').send({
       email: 'pages.user@example.com',
@@ -232,16 +276,23 @@ describe('Real-MongoDB API Integration Suite', () => {
 
     // Move Subtree Root under Depth 4 then back under Depth 5
     const moved = await request(app)
-      .patch(`/api/v1/pages/${sub1.body.data.id}`)
+      .post(`/api/v1/pages/${sub1.body.data.id}/reorder`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ parentPageId: chainIds[3] });
+      .send({ parentPageId: chainIds[3], orderIndex: 1 });
     expect(moved.status).toBe(200);
     expect(moved.body.data.parentPageId).toBe(chainIds[3]);
 
-    const movedBack = await request(app)
+    const unsafeLegacyMove = await request(app)
       .patch(`/api/v1/pages/${sub1.body.data.id}`)
       .set('Authorization', `Bearer ${token}`)
       .send({ parentPageId: chainIds[4] });
+    expect(unsafeLegacyMove.status).toBe(400);
+    expect(unsafeLegacyMove.body.error.code).toBe('VALIDATION_ERROR');
+
+    const movedBack = await request(app)
+      .post(`/api/v1/pages/${sub1.body.data.id}/reorder`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ parentPageId: chainIds[4], orderIndex: 1 });
     expect(movedBack.status).toBe(200);
 
     // Soft-delete Subtree Root (cascades 3 pages), then detach Depth 6..8 and shift Depth 1..5 down by 1
@@ -253,18 +304,18 @@ describe('Real-MongoDB API Integration Suite', () => {
 
     // Detach Depth 6 to root so Depth 1..5 can move under a new root (shifting Depth 5 -> depth 6)
     await request(app)
-      .patch(`/api/v1/pages/${chainIds[5]}`)
+      .post(`/api/v1/pages/${chainIds[5]}/reorder`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ parentPageId: null });
+      .send({ parentPageId: null, orderIndex: 1 });
 
     const newRoot = await request(app)
       .post(`/api/v1/workspaces/${workspaceId}/pages`)
       .set('Authorization', `Bearer ${token}`)
       .send({ title: 'Shift Root' });
     const shifted = await request(app)
-      .patch(`/api/v1/pages/${chainIds[0]}`)
+      .post(`/api/v1/pages/${chainIds[0]}/reorder`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ parentPageId: newRoot.body.data.id });
+      .send({ parentPageId: newRoot.body.data.id, orderIndex: 0 });
     expect(shifted.status).toBe(200);
 
     // Restoring Subtree Root (height 3) under Depth 5 (now at depth 6) would hit depth 9 -> detaches to root
@@ -285,6 +336,161 @@ describe('Real-MongoDB API Integration Suite', () => {
     expect(restoredBranch).toBeDefined();
     expect(restoredBranch.children[0].title).toBe('Subtree Child');
     expect(restoredBranch.children[0].children[0].title).toBe('Subtree Leaf');
+  });
+
+  it('reorders pages atomically with destination, hierarchy, and edit-permission checks', async () => {
+    const ownerReg = await request(app).post('/api/v1/auth/register').send({
+      email: 'reorder.owner@example.com',
+      password: 'ReorderPass!123',
+      fullName: 'Reorder Owner'
+    });
+    const guestReg = await request(app).post('/api/v1/auth/register').send({
+      email: 'reorder.guest@example.com',
+      password: 'ReorderPass!123',
+      fullName: 'Reorder Guest'
+    });
+    const ownerToken = ownerReg.body.data.accessToken as string;
+    const guestToken = guestReg.body.data.accessToken as string;
+    const workspaceRes = await request(app)
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'Reorder Workspace' });
+    const workspaceId = workspaceRes.body.data.id as string;
+    await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ email: 'reorder.guest@example.com', role: 'guest' });
+
+    const create = async (title: string, parentPageId?: string) => {
+      const response = await request(app)
+        .post(`/api/v1/workspaces/${workspaceId}/pages`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ title, ...(parentPageId ? { parentPageId } : {}) });
+      expect(response.status).toBe(201);
+      return response.body.data as { id: string; orderIndex: number };
+    };
+    const first = await create('First');
+    const second = await create('Second');
+    const third = await create('Third');
+    const parent = await create('Parent');
+    const child = await create('Child', parent.id);
+    const foreignWorkspace = await request(app)
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${guestToken}`)
+      .send({ name: 'Foreign Workspace' });
+    const foreignPage = await request(app)
+      .post(`/api/v1/workspaces/${foreignWorkspace.body.data.id}/pages`)
+      .set('Authorization', `Bearer ${guestToken}`)
+      .send({ title: 'Foreign Page' });
+
+    const sameParentMove = await request(app)
+      .post(`/api/v1/pages/${third.id}/reorder`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ parentPageId: null, orderIndex: 0 });
+    expect(sameParentMove.status).toBe(200);
+    const crossParentMove = await request(app)
+      .post(`/api/v1/pages/${third.id}/reorder`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ parentPageId: parent.id, orderIndex: 0 });
+    expect(crossParentMove.status).toBe(200);
+    expect(crossParentMove.body.data.parentPageId).toBe(parent.id);
+
+    const tree = await request(app)
+      .get(`/api/v1/workspaces/${workspaceId}/page-tree`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(tree.body.data.map((page: { id: string }) => page.id)).toEqual([
+      first.id,
+      second.id,
+      parent.id
+    ]);
+    const persistedParent = await PageModel.findById(parent.id).lean().exec();
+    expect(persistedParent?.orderIndex).toBe(2);
+    expect(tree.body.data.find((page: { id: string }) => page.id === parent.id).children
+      .map((page: { id: string }) => page.id)).toEqual([third.id, child.id]);
+
+    const cycle = await request(app)
+      .post(`/api/v1/pages/${parent.id}/reorder`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ parentPageId: child.id, orderIndex: 0 });
+    expect(cycle.status).toBe(400);
+    expect(cycle.body.error.code).toBe('PAGE_CYCLE_DETECTED');
+
+    const badIndex = await request(app)
+      .post(`/api/v1/pages/${first.id}/reorder`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ parentPageId: null, orderIndex: 9 });
+    expect(badIndex.status).toBe(400);
+    expect(badIndex.body.error.code).toBe('INVALID_ORDER_INDEX');
+
+    const crossWorkspace = await request(app)
+      .post(`/api/v1/pages/${first.id}/reorder`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ parentPageId: foreignPage.body.data.id, orderIndex: 0 });
+    expect(crossWorkspace.status).toBe(404);
+    expect(crossWorkspace.body.error.code).toBe('PARENT_PAGE_NOT_FOUND');
+
+    const guestMove = await request(app)
+      .post(`/api/v1/pages/${first.id}/reorder`)
+      .set('Authorization', `Bearer ${guestToken}`)
+      .send({ parentPageId: null, orderIndex: 0 });
+    expect(guestMove.status).toBe(403);
+
+    const revision = await WorkspaceModel.findById(workspaceId).select('+pageTreeRevision').lean().exec();
+    expect(revision?.pageTreeRevision).toBe(2);
+    void second;
+  });
+
+  it('rejects page reordering outside a transaction without changing sibling positions', async () => {
+    const reg = await request(app).post('/api/v1/auth/register').send({
+      email: 'reorder.standalone@example.com',
+      password: 'ReorderPass!123',
+      fullName: 'Reorder Standalone'
+    });
+    const token = reg.body.data.accessToken as string;
+    const workspaceRes = await request(app)
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Standalone Reorder Workspace' });
+    const workspaceId = workspaceRes.body.data.id as string;
+    const first = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/pages`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: 'First' });
+    const second = await request(app)
+      .post(`/api/v1/workspaces/${workspaceId}/pages`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: 'Second' });
+    const originalRevision = await WorkspaceModel.findById(workspaceId)
+      .select('+pageTreeRevision')
+      .lean()
+      .exec();
+
+    const startSession = vi.spyOn(mongoose, 'startSession').mockResolvedValue({
+      withTransaction: async (work: () => Promise<void>) => work(),
+      inTransaction: () => false,
+      endSession: async () => undefined
+    } as unknown as mongoose.ClientSession);
+    try {
+      const result = await request(app)
+        .post(`/api/v1/pages/${second.body.data.id}/reorder`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ parentPageId: null, orderIndex: 0 });
+      expect(result.status).toBe(503);
+      expect(result.body.error.code).toBe('TRANSACTIONS_REQUIRED');
+    } finally {
+      startSession.mockRestore();
+    }
+
+    const persisted = await PageModel.find({ workspaceId }).sort({ orderIndex: 1 }).lean().exec();
+    expect(persisted.map((page) => String(page._id))).toEqual([
+      first.body.data.id,
+      second.body.data.id
+    ]);
+    const revisionAfter = await WorkspaceModel.findById(workspaceId)
+      .select('+pageTreeRevision')
+      .lean()
+      .exec();
+    expect(revisionAfter?.pageTreeRevision).toBe(originalRevision?.pageTreeRevision ?? 0);
   });
 
   it('compensates ownership transfer failures in real MongoDB without split ownership', async () => {
