@@ -3,6 +3,8 @@ import type { UserSummary, Workspace } from '@conote/contracts';
 import { api } from './api';
 import { useToast } from './appShell';
 import { canArchiveWorkspace, canEditWorkspaceSettings } from './settingsLogic';
+import NotificationSettings from './NotificationSettings';
+import { TOUR_EVENT } from './OnboardingTour';
 import { applyTheme, readThemePreference, type ThemePreference } from './theme';
 
 type Props = {
@@ -94,7 +96,10 @@ export default function SettingsPage({ user, workspace, onUserUpdated, onWorkspa
           <option value="light">Light</option>
           <option value="dark">Dark</option>
         </select></label>
+        <button type="button" className="btn ghost" onClick={() => dispatchEvent(new Event(TOUR_EVENT))}>Replay the welcome tour</button>
       </section>
+
+      <NotificationSettings />
 
       <form className="card settings-card" onSubmit={saveProfile}>
         <h2>Your profile</h2>
