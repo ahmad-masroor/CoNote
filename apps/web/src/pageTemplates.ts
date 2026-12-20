@@ -1,10 +1,10 @@
-import type { Block } from '@conote/contracts';
+import { BlockTypeEnum, type Block } from '@conote/contracts';
 
 export type PageTemplate = {
-  id: 'meeting-notes' | 'study-notes' | 'project-plan' | 'weekly-review';
+  id: string;
   name: string;
   description: string;
-  blocks: { type: Block['type']; content: string }[];
+  blocks: { type: Block['type']; content: string; properties?: Block['properties'] }[];
 };
 
 export const PAGE_TEMPLATES: readonly PageTemplate[] = [
@@ -44,4 +44,30 @@ export const PAGE_TEMPLATES: readonly PageTemplate[] = [
 
 export function getPageTemplate(id: string): PageTemplate | undefined {
   return PAGE_TEMPLATES.find(template => template.id === id);
+}
+
+const savedKey = (userId: string, workspaceId: string) => `conote-templates:${userId}:${workspaceId}`;
+
+type TemplateStorage = Pick<Storage, 'getItem' | 'setItem'>;
+
+export function readSavedPageTemplates(userId: string, workspaceId: string, storage: TemplateStorage = localStorage): PageTemplate[] {
+  try {
+    const value: unknown = JSON.parse(storage.getItem(savedKey(userId, workspaceId)) ?? '[]');
+    if (!Array.isArray(value)) return [];
+    return value.filter((template): template is PageTemplate => {
+      if (!template || typeof template !== 'object') return false;
+      const item = template as Partial<PageTemplate>;
+      return typeof item.id === 'string' && typeof item.name === 'string' && typeof item.description === 'string'
+        && Array.isArray(item.blocks) && item.blocks.every(block => block && typeof block.content === 'string'
+          && BlockTypeEnum.safeParse(block.type).success);
+    });
+  } catch {
+    return [];
+  }
+}
+
+export function savePageTemplate(userId: string, workspaceId: string, template: PageTemplate, storage: TemplateStorage = localStorage): PageTemplate[] {
+  const templates = [template, ...readSavedPageTemplates(userId, workspaceId, storage).filter(item => item.id !== template.id)].slice(0, 30);
+  storage.setItem(savedKey(userId, workspaceId), JSON.stringify(templates));
+  return templates;
 }

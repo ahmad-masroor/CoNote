@@ -110,6 +110,10 @@ button:disabled { cursor: not-allowed; opacity: .65; }
 .template-form select { min-block-size: 2.65rem; padding: .45rem .55rem; border: 1px solid var(--control); border-radius: .3rem; background: var(--sheet); }
 .template-form > p:not(.err) { margin: 0; color: var(--mute); font-size: .875rem; }
 .template-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .4rem; margin-block-start: .5rem; }
+.save-template-form { display: grid; gap: .35rem; margin-block-start: .65rem; padding-block-start: .65rem; border-block-start: 1px solid var(--line); }
+.save-template-form > div { display: flex; flex-wrap: wrap; gap: .4rem; }
+.save-template-form input { flex: 1 1 12rem; min-inline-size: 0; min-block-size: 2.5rem; padding: .45rem .55rem; border: 1px solid var(--control); border-radius: .3rem; background: var(--sheet); color: var(--ink); }
+.save-template-form small { color: var(--mute); line-height: 1.4; }
 .import-review { min-inline-size: 0; margin: .25rem 0; padding: .55rem; border: 1px solid var(--line); border-radius: .35rem; }
 .import-review legend { padding-inline: .25rem; font-size: .82rem; font-weight: 700; }
 .import-review-actions { display: flex; gap: .75rem; margin-block-end: .25rem; }

@@ -17,7 +17,7 @@ import { applyTheme } from './theme';
 import { readSidebarPreferences, recordRecentPage, toggleId, writeSidebarPreferences } from './sidebarPreferences';
 import PageBreadcrumbs from './PageBreadcrumbs';
 import { findPageContext } from './pageContext';
-import { getPageTemplate, PAGE_TEMPLATES } from './pageTemplates';
+import { PAGE_TEMPLATES, readSavedPageTemplates, savePageTemplate, type PageTemplate } from './pageTemplates';
 import { selectTurns, toggleSelectedIndex } from './importReview';
 
 const DatabasePage = lazy(() => import('./DatabasePage'));
@@ -326,6 +326,8 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
   const [templateBusy, setTemplateBusy] = useState(false);
   const [templateError, setTemplateError] = useState('');
   const [templatePageId, setTemplatePageId] = useState<string | null>(null);
+  const [savedTemplates, setSavedTemplates] = useState<PageTemplate[]>([]);
+  const [templateName, setTemplateName] = useState('');
   const dirty = useRef(false);
   const routePath = useHash(dirty);
   const route = matchRoute(routePath);
@@ -378,6 +380,10 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
   const hasWorkspaces = workspaces !== null;
   const viewTitle = pageId ? linkedPage?.title || route.title : route.title;
   const drawerOpen = narrow && overlay === 'navigation';
+
+  useEffect(() => {
+    setSavedTemplates(workspaceId ? readSavedPageTemplates(user.id, workspaceId) : []);
+  }, [user.id, workspaceId]);
 
   useEffect(() => {
     if (!workspaceId) return;
@@ -584,7 +590,7 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
     } catch (error) { if (loader === treeLoader.current) notify(error.message, { tone: 'error' }); }
   };
   const createFromTemplate = async () => {
-    const template = getPageTemplate(templateId);
+    const template = [...PAGE_TEMPLATES, ...savedTemplates].find(item => item.id === templateId);
     if (!workspaceId || !canEdit || !template || templateBusy) return;
     setTemplateBusy(true);
     setTemplateError('');
@@ -592,7 +598,7 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
     try {
       createdPage = await api.post<Page>(`/workspaces/${workspaceId}/pages`, { title: template.name });
       for (const block of template.blocks) {
-        await api.post<Block>(`/pages/${createdPage.id}/blocks`, { ...block, properties: block.type === 'checklist' ? { checked: false } : {} });
+        await api.post<Block>(`/pages/${createdPage.id}/blocks`, { ...block, properties: block.properties ?? (block.type === 'checklist' ? { checked: false } : {}) });
       }
       void treeLoader.current?.();
       setTemplateOpen(false);
@@ -602,6 +608,26 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
         ? `The page was created, but some starter blocks could not be added. Open the page to continue. ${error.message}`
         : error.message);
       if (createdPage) setTemplatePageId(createdPage.id);
+    } finally { setTemplateBusy(false); }
+  };
+  const saveCurrentPageTemplate = async () => {
+    if (!workspaceId || !pageId || !canEdit || !templateName.trim()) return;
+    setTemplateBusy(true);
+    setTemplateError('');
+    try {
+      const blocks = await api.get<Block[]>(`/pages/${pageId}/blocks`);
+      const template: PageTemplate = {
+        id: `saved-${crypto.randomUUID()}`,
+        name: templateName.trim().slice(0, 80),
+        description: `Saved from ${linkedPage?.title || route.title}.`,
+        blocks: blocks.map(({ type, content, properties }) => ({ type, content, properties }))
+      };
+      const next = savePageTemplate(user.id, workspaceId, template);
+      setSavedTemplates(next);
+      setTemplateId(template.id);
+      setTemplateName('');
+    } catch (error) {
+      setTemplateError(`Could not save this page as a template. ${error.message}`);
     } finally { setTemplateBusy(false); }
   };
   const reloadWorkspaces = () => retryWorkspaces(n => n + 1);
@@ -743,10 +769,15 @@ function WorkspaceApp({ user, signOut, onUserUpdated }: { user: UserSummary; sig
         <div className="dialog-head"><div><p className="eyebrow">Start with structure</p><h2 id="template-title">New from template</h2></div><button className="icon-button" data-dialog-focus disabled={templateBusy} aria-label="Close templates" onClick={() => setTemplateOpen(false)}>×</button></div>
         <div className="template-form">
           <label htmlFor="page-template">Choose a template</label>
-          <select id="page-template" value={templateId} disabled={templateBusy} onChange={event => setTemplateId(event.target.value as typeof templateId)}>
-            {PAGE_TEMPLATES.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
+          <select id="page-template" value={templateId} disabled={templateBusy} onChange={event => setTemplateId(event.target.value)}>
+            {[...PAGE_TEMPLATES, ...savedTemplates].map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
           </select>
-          <p>{getPageTemplate(templateId)?.description}</p>
+          <p>{[...PAGE_TEMPLATES, ...savedTemplates].find(template => template.id === templateId)?.description}</p>
+          {pageId && canEdit && <div className="save-template-form">
+            <label htmlFor="save-template-name">Save this page as a template</label>
+            <div><input id="save-template-name" maxLength={80} value={templateName} disabled={templateBusy} onChange={event => setTemplateName(event.target.value)} placeholder="Template name" /><button className="btn ghost" disabled={templateBusy || !templateName.trim()} onClick={() => void saveCurrentPageTemplate()}>Save</button></div>
+            <small>Uses the last saved page content. Current unsaved editor changes are not included.</small>
+          </div>}
           {templateError && <p className="err" role="alert">{templateError}</p>}
           <div className="template-actions">
             {templatePageId && <button className="btn ghost" onClick={() => { setTemplateOpen(false); go(`/p/${templatePageId}`); }}>Open partial page</button>}

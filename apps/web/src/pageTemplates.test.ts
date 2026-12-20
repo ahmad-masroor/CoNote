@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getPageTemplate, PAGE_TEMPLATES } from './pageTemplates';
+import { getPageTemplate, PAGE_TEMPLATES, readSavedPageTemplates, savePageTemplate } from './pageTemplates';
 
 describe('built-in page templates', () => {
   it('provides the four requested starter templates with useful block content', () => {
@@ -12,5 +12,17 @@ describe('built-in page templates', () => {
 
   it('returns no template for an unknown identifier', () => {
     expect(getPageTemplate('custom')).toBeUndefined();
+  });
+
+  it('stores saved templates per user and workspace, and ignores malformed storage', () => {
+    const data = new Map<string, string>();
+    const storage = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value); } };
+    const template = { id: 'saved-one', name: 'My page', description: 'Saved page.', blocks: [{ type: 'paragraph' as const, content: 'Hello', properties: {} }] };
+    expect(savePageTemplate('user-a', 'workspace-a', template, storage)).toEqual([template]);
+    expect(readSavedPageTemplates('user-a', 'workspace-a', storage)).toEqual([template]);
+    expect(readSavedPageTemplates('user-b', 'workspace-a', storage)).toEqual([]);
+    expect(readSavedPageTemplates('user-a', 'workspace-b', storage)).toEqual([]);
+    storage.setItem('conote-templates:user-a:workspace-a', '{bad json');
+    expect(readSavedPageTemplates('user-a', 'workspace-a', storage)).toEqual([]);
   });
 });
