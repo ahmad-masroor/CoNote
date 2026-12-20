@@ -95,6 +95,8 @@ blockSchema.index({ pageId: 1, isDeleted: 1, orderKey: 1 });
 blockSchema.index({ pageId: 1, orderKey: 1 });
 blockSchema.index({ pageId: 1, _id: 1 });
 blockSchema.index({ workspaceId: 1, pageId: 1 });
+blockSchema.index({ workspaceId: 1, updatedAt: -1 });
+blockSchema.index({ pageId: 1, updatedAt: -1 });
 blockSchema.index({ workspaceId: 1, 'properties.pageRef': 1 }, {
   partialFilterExpression: { 'properties.pageRef': { $exists: true } }
 });
