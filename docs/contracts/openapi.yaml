@@ -1874,6 +1874,81 @@ paths:
       responses:
         '200':
           description: Success
+  /api/v1/workspaces/{id}/board:
+    get:
+      summary: Page cards for the board, with preview text and last editor (any member; database row pages excluded; capped at 300)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: Not a workspace member
+  /api/v1/workspaces/{id}/board-layout:
+    get:
+      summary: Your private board spaces for this workspace (any member)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+    put:
+      summary: Replace your board spaces (any member; at most 20 spaces, a page in one space only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sections]
+              properties:
+                sections:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [id, title, color, pageIds]
+                    properties:
+                      id:
+                        type: string
+                      title:
+                        type: string
+                        maxLength: 60
+                      color:
+                        type: string
+                        enum: [clay, moss, sky, plum, amber, slate]
+                      pageIds:
+                        type: array
+                        maxItems: 300
+                        items:
+                          type: string
+      responses:
+        '200':
+          description: Saved
+        '400':
+          description: Invalid layout
+        '403':
+          description: Not a workspace member
   /api/v1/workspaces/{id}/templates:
     get:
       summary: List workspace page templates (any member)
