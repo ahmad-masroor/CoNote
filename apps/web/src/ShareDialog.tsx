@@ -254,7 +254,7 @@ export default function ShareDialog({
             <section className="share-section" aria-labelledby="share-links-heading">
               <h3 id="share-links-heading">Share links</h3>
               <p className="share-hint">
-                Links open pages read-only. Choose public read-only or workspace members only. Reserved `comment`/`edit` values are ignored by the server.
+                Links open pages read-only. Choose whether anyone with the link can view the page, or only members of this workspace.
               </p>
               {canManage ? (
                 <form

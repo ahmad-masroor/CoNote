@@ -107,7 +107,10 @@ export function createNoteSync(initial: SavedNoteBlock[], options: {
       } else {
         // An interrupted connection may have lost only the response. Keep its batch ID for retry.
         if (error.status === 400 || error.status === 413) attempt = undefined;
-        publish('failed', error.message || 'Could not save.');
+        const offline = (typeof navigator !== 'undefined' && navigator.onLine === false) || (error instanceof TypeError && !(error as { status?: number }).status);
+        publish('failed', offline
+          ? 'You appear to be offline. Your changes are kept here and will save when the connection returns.'
+          : error.message || 'Could not save.');
       }
     }
   }

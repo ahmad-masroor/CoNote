@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   DatabaseProperty as Column,
   DatabaseRow as Row,
@@ -135,6 +135,19 @@ export function Views({
       ? columns.find((c) => ['status', 'select', 'person'].includes(c.type))
       : undefined);
   const date = columns.find((c) => c.id === config.date) ?? columns.find((c) => c.type === 'date');
+  const dated = date
+    ? rows.map((r) => display(valueOf(r, date)).split(' / ')[0]).filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day))
+    : [];
+  const jumped = useRef(false);
+  useEffect(() => {
+    // Open the calendar where the data is when the current month is empty, instead of showing a blank grid.
+    if (type !== 'calendar' || jumped.current || !dated.length) return;
+    jumped.current = true;
+    const today = new Date().toISOString().slice(0, 7);
+    if (dated.some((day) => day.startsWith(today))) return;
+    const gap = (day: string) => Math.abs(Date.parse(day) - Date.now());
+    setAnchor([...dated].sort((a, b) => gap(a) - gap(b))[0]);
+  }, [type, dated.length]);
   const buckets = new Map<string, Row[]>();
   if (group) {
     for (const key of group.type === 'person'
@@ -178,6 +191,7 @@ export function Views({
           <button onClick={() => shift(-1)}>Previous</button>
           <strong>{anchor.slice(0, 7)}</strong>
           <button onClick={() => shift(1)}>Next</button>
+          <button onClick={() => setAnchor(new Date().toISOString().slice(0, 10))}>Today</button>
           {!readonly && (
             <button onClick={() => save({ week: !config.week })}>{config.week ? 'Month' : 'Week'}</button>
           )}
@@ -214,7 +228,7 @@ export function Views({
     );
   }
   if (type === 'chart') {
-    const entries = [...buckets].map(([k, items]) => ({ name: label(k), count: items.length }));
+    const entries = [...buckets].map(([k, items]) => ({ name: label(k), count: items.length })).filter((v) => v.count > 0);
     const max = Math.max(...entries.map((v) => v.count), 1);
     let offset = 0;
     return (
@@ -230,8 +244,9 @@ export function Views({
             <option>pie</option>
           </select>
         )}
-        <svg role="img" aria-label="Row counts by group" viewBox="0 0 320 130" className="db-chart">
+        <svg role="img" aria-label={'Row counts by group: ' + entries.map((v) => v.name + ' ' + v.count).join(', ')} viewBox="0 0 320 130" className="db-chart">
           {config.chart === 'line' ? (
+            <>
             <polyline
               stroke="var(--teal)"
               fill="none"
@@ -242,6 +257,11 @@ export function Views({
                 )
                 .join(' ')}
             />
+            {entries.map((v, i) => {
+              const x = 15 + (i * 290) / Math.max(1, entries.length - 1), y = 120 - (v.count / max) * 105;
+              return <g key={i}><circle cx={x} cy={y} r="3" fill="var(--teal)" /><text x={x} y={y - 6} textAnchor="middle" fontSize="9" fill="currentColor">{v.count}</text></g>;
+            })}
+            </>
           ) : (
             entries.map(({ name, count }, i) => {
               const color = 'hsl(' + i * 73 + ' 42% 40%)',
@@ -264,16 +284,18 @@ export function Views({
                   <title>{name}</title>
                 </circle>
               ) : (
-                <rect
-                  key={i}
-                  fill={color}
-                  x={(i * 310) / entries.length + 5}
-                  y={120 - (count / max) * 105}
-                  width={270 / entries.length}
-                  height={(count / max) * 105}
-                >
-                  <title>{name}</title>
-                </rect>
+                <g key={i}>
+                  <rect
+                    fill={color}
+                    x={(i * 310) / entries.length + 5}
+                    y={120 - (count / max) * 105}
+                    width={270 / entries.length}
+                    height={(count / max) * 105}
+                  >
+                    <title>{name}</title>
+                  </rect>
+                  <text x={(i * 310) / entries.length + 5 + 135 / entries.length} y={120 - (count / max) * 105 - 4} textAnchor="middle" fontSize="9" fill="currentColor">{count}</text>
+                </g>
               );
             })
           )}

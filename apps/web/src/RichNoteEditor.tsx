@@ -406,7 +406,11 @@ function NoteSurface({ page, rowTitle, initial, pageId, ws, user, dirty, socket,
     if (socket.connected) join();
     const warn = (event: BeforeUnloadEvent) => { if (dirty.current || engine.composing) { event.preventDefault(); event.returnValue = ''; } };
     addEventListener('beforeunload', warn);
+    // A save that failed offline is retried as soon as the connection returns.
+    const reconnected = () => sync.current?.retry();
+    addEventListener('online', reconnected);
     return () => {
+      removeEventListener('online', reconnected);
       active = false;
       state.dispose();
       sync.current = undefined;

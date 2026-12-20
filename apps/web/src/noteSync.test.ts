@@ -13,11 +13,12 @@ function setup() {
   const load = vi.fn<() => Promise<SavedNoteBlock[]>>().mockResolvedValue([a, b]);
   let doc: NoteBlock[] = [a, b];
   let phase: NoteSaveState['phase'] = 'saved';
+  let message: string | undefined;
   const render = vi.fn((next: NoteBlock[]) => { doc = next; });
   const sync = createNoteSync([a, b], { read: () => doc, render, load, write,
-    canWrite: () => true, composing: () => false, onState: state => { phase = state.phase; },
+    canWrite: () => true, composing: () => false, onState: state => { phase = state.phase; message = state.message; },
     onRefreshError: vi.fn(), onAccessLost: vi.fn() });
-  return { sync, write, load, render, get phase() { return phase; }, get doc() { return doc; },
+  return { sync, write, load, render, get phase() { return phase; }, get message() { return message; }, get doc() { return doc; },
     change: (next: NoteBlock[]) => { doc = next; sync.changed(); } };
 }
 
@@ -75,4 +76,13 @@ it('does not apply a refresh response over typing that started while it was in f
   expect(test.render).not.toHaveBeenCalled();
   expect(test.doc[0].content).toBe('Typing');
   test.sync.dispose();
+});
+
+it('explains a failed save as offline when the request itself fails', async () => {
+  const test = setup();
+  test.write.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  test.change([row('a', 'Draft'), b]);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(test.phase).toBe('failed');
+  expect(test.message).toMatch(/offline/i);
 });

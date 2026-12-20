@@ -120,6 +120,19 @@
 .db-open {
   color: var(--teal);
 }
+/* Keep "Open" and "Actions" on one line so closed rows stay compact. */
+.db tbody td:first-child {
+  white-space: nowrap;
+  min-width: 9.5rem;
+}
+.db tbody td:first-child .db-open {
+  display: inline-block;
+  margin-inline-end: 0.75rem;
+}
+.db tbody td:first-child details {
+  display: inline-block;
+  vertical-align: top;
+}
 .db-nav {
   padding: 0.3rem 1rem;
   color: var(--rail-text);
