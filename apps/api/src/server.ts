@@ -2,11 +2,14 @@ import http from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app } from './app.js';
-import { config } from './config/index.js';
+import { config, describeIncompleteSignInConfig } from './config/index.js';
 import { connectDatabase, disconnectDatabase } from './db/connection.js';
+import { logger } from './lib/logger.js';
 import { createRealtimeGateway } from './modules/realtime/socket.server.js';
 import { attachYjsServer } from './modules/realtime/yjs-server.js';
 import { createServerLifecycle } from './server-lifecycle.js';
+
+for (const problem of describeIncompleteSignInConfig()) logger.warn(problem);
 
 const httpServer = http.createServer(app);
 const yjsGateway = attachYjsServer(httpServer);

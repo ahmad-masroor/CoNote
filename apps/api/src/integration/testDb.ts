@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { EmailCodeModel } from '../modules/auth/emailCode.model.js';
 import { RefreshTokenModel } from '../modules/auth/refreshToken.model.js';
 import { SessionModel } from '../modules/auth/session.model.js';
 import { BlockBatchReceiptModel } from '../modules/blocks/blockBatchReceipt.model.js';
@@ -81,6 +82,7 @@ export async function connectTestDatabase(): Promise<string> {
   await Promise.all([
     UserModel.syncIndexes(),
     UserWorkspacePreferencesModel.syncIndexes(),
+    EmailCodeModel.syncIndexes(),
     SessionModel.syncIndexes(),
     RefreshTokenModel.syncIndexes(),
     WorkspaceModel.syncIndexes(),
@@ -125,6 +127,7 @@ export async function clearTestDatabase(): Promise<void> {
     WorkspaceModel.deleteMany({}).exec(),
     UserWorkspacePreferencesModel.deleteMany({}).exec(),
     RefreshTokenModel.deleteMany({}).exec(),
+    EmailCodeModel.deleteMany({}).exec(),
     SessionModel.deleteMany({}).exec(),
     UserModel.deleteMany({}).exec()
   ]);

@@ -17,6 +17,7 @@
 - **Canonical Block Editor**: Rich ProseMirror editing, structured blocks, attachments, embeds, equations, tables, columns, page links, and database views.
 - **Synchronous Collaboration**: Live block updates, comment threads, mentions, notifications, presence, and version history.
 - **Block Conflict Handling**: Stale edits are rejected. The editor keeps the draft so the author can accept the saved version or explicitly reapply their changes.
+- **Accounts**: Email and password, with optional Google sign-in, emailed sign-up codes, and password reset ([setup](./docs/deployment/DEPLOYMENT.md#4-google-sign-in-and-emailed-codes)).
 - **Workspace Permissions**: Owner, Admin, Member, and Guest roles with server-side access checks and public share links.
 - **Databases**: Typed properties, table/board/calendar/gallery/list/chart views, filters, sorting, row pages, and CSV import/export.
 - **Imports & Exports**: ChatGPT, Claude, and Gemini conversation import, Markdown import, and Markdown/JSON export.

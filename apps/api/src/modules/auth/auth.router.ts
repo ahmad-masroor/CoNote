@@ -7,18 +7,26 @@ import {
 import { requireAuth } from '../../middleware/requireAuth.js';
 import { validateRequest } from '../../middleware/validate.js';
 import {
+  authOptionsHandler,
+  googleCallbackHandler,
+  googleStartHandler,
   listSessionsHandler,
   loginHandler,
   logoutAllHandler,
   logoutHandler,
   meHandler,
   refreshHandler,
+  registerCodeHandler,
   registerHandler,
+  resetCodeHandler,
+  resetPasswordHandler,
   revokeSessionHandler
 } from './auth.controller.js';
 import {
+  EmailCodeRequestSchema,
   LoginRequestSchema,
   RegisterRequestSchema,
+  ResetPasswordRequestSchema,
   SessionIdParamSchema
 } from './auth.schema.js';
 
@@ -40,11 +48,42 @@ export function createAuthRouter(options?: AuthRouterRateLimitOptions): Router {
     windowMs: options?.strictWindowMs,
     max: options?.strictMax
   });
+  const emailCodeLimiter = createStrictAuthRateLimiter({
+    windowMs: options?.strictWindowMs,
+    max: options?.strictMax,
+    message: 'Too many code requests, please try again later'
+  });
+  const resetLimiter = createStrictAuthRateLimiter({
+    windowMs: options?.strictWindowMs,
+    max: options?.strictMax,
+    message: 'Too many password reset attempts, please try again later'
+  });
   const generalAuthLimiter = createAuthRateLimiter({
     windowMs: options?.generalWindowMs,
     max: options?.generalMax
   });
 
+  router.get('/options', authOptionsHandler);
+  router.get('/google', generalAuthLimiter, googleStartHandler);
+  router.get('/google/callback', generalAuthLimiter, googleCallbackHandler);
+  router.post(
+    '/register/code',
+    emailCodeLimiter,
+    validateRequest({ body: EmailCodeRequestSchema }),
+    registerCodeHandler
+  );
+  router.post(
+    '/password/code',
+    emailCodeLimiter,
+    validateRequest({ body: EmailCodeRequestSchema }),
+    resetCodeHandler
+  );
+  router.post(
+    '/password/reset',
+    resetLimiter,
+    validateRequest({ body: ResetPasswordRequestSchema }),
+    resetPasswordHandler
+  );
   router.post(
     '/register',
     registerLimiter,

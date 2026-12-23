@@ -1,6 +1,11 @@
 import { z } from 'zod';
 
-export { LoginRequestSchema, RegisterRequestSchema } from '@conote/contracts';
+export {
+  EmailCodeRequestSchema,
+  LoginRequestSchema,
+  RegisterRequestSchema,
+  ResetPasswordRequestSchema
+} from '@conote/contracts';
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
 

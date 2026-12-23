@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import type { Types } from 'mongoose';
 import type {
+  AuthOptions,
   AuthResponseData,
   LoginRequest,
   LogoutAllResponseData,
   RegisterRequest,
+  ResetPasswordRequest,
   Session
 } from '@conote/contracts';
-import { config } from '../../config/index.js';
+import { config, isEmailEnabled, isGoogleSignInEnabled } from '../../config/index.js';
 import { withOptionalTransaction } from '../../db/transaction.js';
 import {
   generateOpaqueToken,
@@ -21,6 +23,8 @@ import {
 import { AppError } from '../../middleware/errorHandler.js';
 import { getRealtimeBroadcaster } from '../realtime/realtime.broadcaster.js';
 import { toPublicUser, UserModel, type UserLean } from '../users/users.model.js';
+import { consumeEmailCode, sendEmailCode } from './emailCode.service.js';
+import type { GoogleProfile } from './google.service.js';
 import { RefreshTokenModel } from './refreshToken.model.js';
 import { SessionModel, toSessionDto, type SessionLean } from './session.model.js';
 
@@ -129,6 +133,103 @@ async function issueSessionTokens(
   };
 }
 
+export function getAuthOptions(): AuthOptions {
+  return { google: isGoogleSignInEnabled(), emailCodes: isEmailEnabled() };
+}
+
+function assertEmailEnabled(): void {
+  if (!isEmailEnabled()) {
+    throw new AppError('Email delivery is not set up on this server', 503, 'EMAIL_NOT_CONFIGURED');
+  }
+}
+
+export async function requestRegistrationCode(email: string): Promise<void> {
+  assertEmailEnabled();
+  if (await UserModel.findOne({ email }).lean().exec()) {
+    throw new AppError('An account with this email already exists', 409, 'EMAIL_ALREADY_EXISTS');
+  }
+  await sendEmailCode(email, 'register');
+}
+
+/** Behaves the same whether or not the account exists, so it cannot be used to look up users. */
+export async function requestPasswordResetCode(email: string): Promise<void> {
+  assertEmailEnabled();
+  const user = await UserModel.findOne({ email }).lean().exec();
+  await sendEmailCode(email, 'reset', { accountExists: Boolean(user) });
+}
+
+export async function resetPassword(
+  input: ResetPasswordRequest,
+  context?: SessionRequestContext
+): Promise<AuthSessionResult> {
+  assertEmailEnabled();
+  await consumeEmailCode(input.email, 'reset', input.code);
+  const user = await UserModel.findOneAndUpdate(
+    { email: input.email },
+    { $set: { passwordHash: await hashPassword(input.password), emailVerifiedAt: new Date() } },
+    { returnDocument: 'after' }
+  )
+    .lean<UserLean>()
+    .exec();
+  if (!user) {
+    throw new AppError('That code is wrong or has expired', 400, 'INVALID_CODE');
+  }
+  await logoutAllSessions(String(user._id));
+  return issueSessionTokens(user, context);
+}
+
+async function findOrCreateGoogleUser(profile: GoogleProfile): Promise<UserLean> {
+  const linked = await UserModel.findOne({ googleId: profile.googleId }).lean<UserLean>().exec();
+  if (linked) return linked;
+
+  const existing = await UserModel.findOne({ email: profile.email }).lean<UserLean>().exec();
+  if (!existing) {
+    const created = await UserModel.create({
+      email: profile.email,
+      passwordHash: null,
+      emailVerifiedAt: new Date(),
+      googleId: profile.googleId,
+      fullName: profile.fullName,
+      avatarUrl: null,
+      color: pickPresenceColor(profile.email)
+    });
+    return created.toObject() as UserLean;
+  }
+
+  // If nobody ever proved they own this address, its password may belong to someone else.
+  const wasUnverified = !existing.emailVerifiedAt;
+  const updated = await UserModel.findOneAndUpdate(
+    { _id: existing._id, googleId: null },
+    {
+      $set: {
+        googleId: profile.googleId,
+        ...(wasUnverified ? { emailVerifiedAt: new Date(), passwordHash: null } : {})
+      }
+    },
+    { returnDocument: 'after' }
+  )
+    .lean<UserLean>()
+    .exec();
+  if (!updated) {
+    throw new AppError('This email is linked to a different Google account', 409, 'GOOGLE_ACCOUNT_MISMATCH');
+  }
+  if (wasUnverified) await logoutAllSessions(String(updated._id));
+  return updated;
+}
+
+export async function loginWithGoogle(
+  profile: GoogleProfile,
+  context?: SessionRequestContext
+): Promise<AuthSessionResult> {
+  try {
+    return await issueSessionTokens(await findOrCreateGoogleUser(profile), context);
+  } catch (error) {
+    // Two first sign-ins at once: the other request created the account, so use it.
+    if (!isDuplicateKeyError(error)) throw error;
+    return issueSessionTokens(await findOrCreateGoogleUser(profile), context);
+  }
+}
+
 export async function registerUser(
   input: RegisterRequest,
   context?: SessionRequestContext
@@ -140,6 +241,14 @@ export async function registerUser(
     throw new AppError('An account with this email already exists', 409, 'EMAIL_ALREADY_EXISTS');
   }
 
+  const verifyEmail = isEmailEnabled();
+  if (verifyEmail) {
+    if (!input.code) {
+      throw new AppError('Enter the code we emailed you', 400, 'CODE_REQUIRED');
+    }
+    await consumeEmailCode(normalizedEmail, 'register', input.code);
+  }
+
   const passwordHash = await hashPassword(input.password);
   const color = pickPresenceColor(normalizedEmail);
 
@@ -147,6 +256,7 @@ export async function registerUser(
     const created = await UserModel.create({
       email: normalizedEmail,
       passwordHash,
+      emailVerifiedAt: verifyEmail ? new Date() : null,
       fullName: input.fullName.trim(),
       avatarUrl: null,
       color
@@ -169,14 +279,14 @@ export async function loginUser(
   const normalizedEmail = input.email.trim().toLowerCase();
   const user = await UserModel.findOne({ email: normalizedEmail })
     .select('+passwordHash')
-    .lean<UserLean & { passwordHash: string }>()
+    .lean<UserLean & { passwordHash: string | null }>()
     .exec();
 
   if (!user) {
     throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
   }
 
-  const isPasswordValid = await verifyPassword(input.password, user.passwordHash);
+  const isPasswordValid = await verifyPassword(input.password, user.passwordHash ?? '');
   if (!isPasswordValid) {
     throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
   }

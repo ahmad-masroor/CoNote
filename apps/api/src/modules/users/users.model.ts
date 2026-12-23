@@ -4,7 +4,11 @@ import type { User, UserSummary } from '@conote/contracts';
 export interface UserDocument extends Document<Types.ObjectId> {
   _id: Types.ObjectId;
   email: string;
-  passwordHash: string;
+  /** Null for accounts that only sign in with Google. */
+  passwordHash: string | null;
+  /** Null for accounts created before email verification existed or while it was not configured. */
+  emailVerifiedAt?: Date | null;
+  googleId?: string | null;
   fullName: string;
   avatarUrl: string | null;
   color: string;
@@ -24,8 +28,16 @@ const userSchema = new Schema<UserDocument>(
     },
     passwordHash: {
       type: String,
-      required: true,
+      default: null,
       select: false
+    },
+    emailVerifiedAt: {
+      type: Date,
+      default: null
+    },
+    googleId: {
+      type: String,
+      default: null
     },
     fullName: {
       type: String,
@@ -52,6 +64,11 @@ const userSchema = new Schema<UserDocument>(
   }
 );
 
+userSchema.index(
+  { googleId: 1 },
+  { unique: true, partialFilterExpression: { googleId: { $type: 'string' } } }
+);
+
 export const UserModel =
   (mongoose.models.User as mongoose.Model<UserDocument> | undefined) ??
   mongoose.model<UserDocument>('User', userSchema);
@@ -62,6 +79,8 @@ export interface UserLean {
   fullName: string;
   avatarUrl?: string | null;
   color: string;
+  emailVerifiedAt?: Date | null;
+  googleId?: string | null;
   createdAt: Date | string;
   updatedAt: Date | string;
 }

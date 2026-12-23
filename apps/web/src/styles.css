@@ -71,6 +71,13 @@ button:disabled { cursor: not-allowed; opacity: .65; }
 .auth { position: relative; background: var(--rail); color: var(--rail-text); border-color: var(--rail); --focus: var(--rail-accent); }
 .auth h2 { margin: 0; font: 500 2rem/1.15 var(--serif); }
 .auth .link, .auth .err { color: var(--rail-accent); }
+.auth p { margin: 0; overflow-wrap: anywhere; }
+.auth .link { justify-self: start; }
+.auth .code-input { font-size: 1.25rem; letter-spacing: .3em; font-variant-numeric: tabular-nums; }
+.google-button { display: flex; align-items: center; justify-content: center; gap: .6rem; background: white; color: #1f1f1f; border-color: #747775; text-decoration: none; }
+.google-button:hover { background: #f2f2f2; }
+.auth-divider { display: flex; align-items: center; gap: .75rem; font-size: .875rem; }
+.auth-divider::before, .auth-divider::after { content: ''; flex: 1; border-block-start: 1px solid currentColor; opacity: .35; }
 .sticky { justify-self: end; max-inline-size: 100%; margin: -.25rem 0 .25rem; color: var(--rail-accent); font: italic 500 1.05rem/1.2 var(--serif); }
 
 .shell { display: grid; grid-template-columns: var(--rail-width) minmax(0,1fr); block-size: 100%; transition: grid-template-columns var(--rail-time) var(--ease-out); }

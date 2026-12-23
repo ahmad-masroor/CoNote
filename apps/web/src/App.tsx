@@ -3,6 +3,7 @@ import { api, refresh, serverReachable, setSession, onAuthLost, connectSocket, c
 import type { AiImportSource, Block, Database, ImportPreview, PageTemplateRecord, Notification, Page, PageTreeNode, SearchResultItem, ServerPermissionRevoked, SidebarPreferences, SidebarPreferencesResponse, UserSummary, Workspace } from '@conote/contracts';
 import type { Socket } from 'socket.io-client';
 import './database.css';
+import AuthPage from './AuthPage';
 import { EmptyState, ErrorBoundary, Skeleton, ToastProvider, useToast } from './appShell';
 import { NotificationsBell, NotificationsPage, useNotifications } from './Notifications';
 import { matchRoute, type RouteMatch } from './route';
@@ -58,44 +59,6 @@ function useHash(dirty: MutableRefObject<boolean>) {
   return h;
 }
 
-function Auth({ onAuth }) {
-  const [mode, setMode] = useState('login');
-  const [f, setF] = useState({ email: '', password: '', fullName: '' });
-  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  useEffect(() => { document.title = 'CoNote'; }, []);
-  const set = k => e => setF({ ...f, [k]: e.target.value });
-  const submit = async e => {
-    e.preventDefault(); setBusy(true); setErr('');
-    try {
-      const d = await api.post(`/auth/${mode}`, mode === 'login' ? { email: f.email, password: f.password } : f);
-      setSession(d.accessToken); onAuth(d.user);
-    } catch (x) { setErr(x.details?.[0]?.message || x.message); }
-    setBusy(false);
-  };
-  const login = mode === 'login';
-  return (
-    <main className="land">
-      <section>
-        <p className="brand"><span className="logo" aria-hidden="true">c.</span> CoNote</p>
-        <p className="eyebrow">A workspace for shared thinking</p>
-        <h1 className="display">Your team’s brain, without the <i>noise.</i></h1>
-        <p className="lede">A living home for notes, ideas, and the conversations behind them. Write together, keep the structure, and let good thinking compound.</p>
-        <ul className="pillars"><li>Write in blocks</li><li>Think together</li><li>Keep the context</li></ul>
-      </section>
-      <form className="card auth" onSubmit={submit}>
-        <span className="sticky">“one version of the truth”</span>
-        <h2>{login ? 'Open your space' : 'Make a workspace'}</h2>
-        {!login && <label>Full name<input required value={f.fullName} onChange={set('fullName')} autoComplete="name" /></label>}
-        <label>Email<input type="email" required value={f.email} onChange={set('email')} autoComplete="email" /></label>
-        <label>Password<input type="password" required minLength={login ? undefined : 8} value={f.password} onChange={set('password')} autoComplete={login ? 'current-password' : 'new-password'} /></label>
-        {err && <p className="err" role="alert">{err}</p>}
-        <button className="btn orange" disabled={busy}>{busy ? 'One moment…' : login ? 'Open space' : 'Make a workspace'}</button>
-        <button type="button" className="link" onClick={() => { setMode(login ? 'register' : 'login'); setErr(''); }}>{login ? 'New here? Make a workspace' : 'Have an account? Open your space'}</button>
-      </form>
-    </main>
-  );
-}
-
 function PendingView({ route }: { route: RouteMatch }) {
   return (
     <section className="dash">
@@ -135,7 +98,7 @@ function SignedOutView({ onAuth }: { onAuth: (user: UserSummary) => void }) {
   return route.name === 'publicShare' ? (
     <Suspense fallback={<div className="splash">Opening shared page...</div>}><PublicSharePage token={route.params.token} user={null} /></Suspense>
   ) : (
-    <Auth onAuth={onAuth} />
+    <AuthPage onAuth={onAuth} />
   );
 }
 
