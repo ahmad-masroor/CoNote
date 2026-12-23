@@ -1,4 +1,4 @@
-# CoNote 📝
+# CoNote 
 
 > Real-time collaborative notes workspace featuring block-based editing, multi-user live cursors, nested documents, and deterministic conflict handling.
 
