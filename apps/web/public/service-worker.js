@@ -14,6 +14,8 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
+  // A separate page: caching it as the shell would replace the app when offline.
+  if (url.pathname === '/privacy.html') return;
   if (request.method !== 'GET' || url.origin !== self.location.origin ||
       url.pathname.startsWith('/api/') || url.pathname.startsWith('/socket.io/') || url.pathname.startsWith('/yjs/')) return;
 

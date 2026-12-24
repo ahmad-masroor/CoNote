@@ -56,7 +56,8 @@ In the [Google Cloud console](https://console.cloud.google.com/auth/overview), s
 2. Under **Clients**, create a client of type **Web application**.
 3. Add this **Authorized redirect URI** exactly: `https://api.conote.tech/api/v1/auth/google/callback`. For local development also add `http://localhost:5000/api/v1/auth/google/callback`. JavaScript origins are not needed.
 4. Copy the client ID and secret.
-5. Under **Audience**, publish the app. CoNote requests only `openid`, `email`, and `profile`. Google may ask for proof of domain ownership before it shows a custom name or logo.
+5. Under **Branding**, set the home page to `https://app.conote.tech` and the privacy policy to `https://app.conote.tech/privacy.html` (source: `apps/web/public/privacy.html`). Deploy the page first.
+6. Under **Audience**, publish the app. CoNote requests only `openid`, `email`, and `profile`. Google may ask for proof of domain ownership before it shows a custom name or logo.
 
 ### 4.2 Resend
 

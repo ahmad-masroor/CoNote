@@ -125,6 +125,7 @@ export default function AuthPage({ onAuth }: { onAuth: (user: UserSummary) => vo
         {start
           ? <button type="button" className="link" disabled={busy} onClick={() => show(login ? 'register' : 'login')}>{login ? 'New here? Make a workspace' : 'Have an account? Open your space'}</button>
           : <button type="button" className="link" disabled={busy} onClick={() => show(step === 'register-code' ? 'register' : 'login')}>{step === 'register-code' ? 'Use a different email' : 'Back to login'}</button>}
+        <a className="link" href="/privacy.html">Privacy policy</a>
       </form>
     </main>
   );
