@@ -41,6 +41,10 @@ paths:
               type: object
               required: [email, password, fullName]
               properties:
+                code:
+                  type: string
+                  pattern: '^\d{6}$'
+                  description: Required when /auth/options reports emailCodes
                 email:
                   type: string
                   format: email
@@ -67,6 +71,116 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+
+  /api/v1/auth/options:
+    get:
+      summary: List the optional sign-in methods configured on this server
+      responses:
+        '200':
+          description: Configured sign-in methods
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    required: [google, emailCodes]
+                    properties:
+                      google:
+                        type: boolean
+                      emailCodes:
+                        type: boolean
+
+  /api/v1/auth/register/code:
+    post:
+      summary: Email a 6-digit registration code
+      requestBody:
+        $ref: '#/components/requestBodies/EmailCode'
+      responses:
+        '202':
+          description: Code sent; valid for 10 minutes and 5 attempts
+        '409':
+          description: EMAIL_ALREADY_EXISTS
+        '429':
+          description: CODE_RECENTLY_SENT, CODE_LIMIT_REACHED, or RATE_LIMIT_EXCEEDED
+        '502':
+          description: EMAIL_SEND_FAILED
+        '503':
+          description: EMAIL_NOT_CONFIGURED
+
+  /api/v1/auth/password/code:
+    post:
+      summary: Email a 6-digit password reset code
+      description: The response is the same whether or not an account exists.
+      requestBody:
+        $ref: '#/components/requestBodies/EmailCode'
+      responses:
+        '202':
+          description: Accepted; a code is sent only if the account exists
+        '429':
+          description: CODE_RECENTLY_SENT, CODE_LIMIT_REACHED, or RATE_LIMIT_EXCEEDED
+        '503':
+          description: EMAIL_NOT_CONFIGURED
+
+  /api/v1/auth/password/reset:
+    post:
+      summary: Set a new password with an emailed code, ending all other sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                code:
+                  type: string
+                  pattern: '^\d{6}$'
+                password:
+                  type: string
+                  minLength: 8
+                  maxLength: 128
+      responses:
+        '200':
+          description: Password changed; sets HttpOnly conote_refresh_token cookie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Validation error or INVALID_CODE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /api/v1/auth/google:
+    get:
+      summary: Start Google sign-in (browser navigation)
+      parameters:
+        - in: query
+          name: returnTo
+          description: App hash path to open afterwards; anything else falls back to /
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirects to Google and sets a short-lived HttpOnly flow cookie
+        '503':
+          description: GOOGLE_NOT_CONFIGURED
+
+  /api/v1/auth/google/callback:
+    get:
+      summary: Finish Google sign-in (Google redirects here)
+      responses:
+        '302':
+          description: Redirects to the web app with a refresh cookie, or with ?authError=CODE
 
   /api/v1/auth/login:
     post:
@@ -2126,6 +2240,18 @@ paths:
         '200':
           description: Success
 components:
+  requestBodies:
+    EmailCode:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [email]
+            properties:
+              email:
+                type: string
+                format: email
   securitySchemes:
     bearerAuth:
       type: http

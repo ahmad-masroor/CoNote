@@ -24,6 +24,8 @@ function collectRoutes(stack: Layer[], prefix = ''): Route[] {
 const PUBLIC = [
   /^(\/api\/v1)?\/(health|ready)/,
   /^\/api\/v1\/auth\/(register|login|refresh|logout)$/,
+  // Sign-in steps that happen before a session exists.
+  /^\/api\/v1\/auth\/(options|google|google\/callback|register\/code|password\/code|password\/reset)$/,
   // Cookie authenticated; refused without a trusted Origin (403).
   /^\/api\/v1\/auth\/logout-all$/,
   /^\/api\/v1\/share-links\/:token$/,

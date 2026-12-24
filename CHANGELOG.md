@@ -4,6 +4,8 @@
 
 ### Added
 
+- Google sign-in, emailed registration codes, and password reset. Each stays off until its environment variables are set; see `docs/deployment/DEPLOYMENT.md` section 4.
+- A privacy policy page at `/privacy.html`, linked from the login page.
 - Profile and workspace settings, workspace role management, theme selection, command palette actions, page icon and cover controls, keyboard shortcuts help, and sidebar favorites/recents/collapse persistence.
 - A local, extractive Key takeaways action for saved page content.
 - Page-level width/font preferences, nested breadcrumbs with sibling navigation, and four built-in starter page templates.

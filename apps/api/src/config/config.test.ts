@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadConfig } from './index.js';
+import { describeIncompleteSignInConfig, loadConfig } from './index.js';
 
 const VALID_JWT_SECRET = 'jwt_prod_secret_9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d';
 const VALID_REFRESH_SECRET = 'refresh_prod_secret_1f2e3d4c5b6a79887766554433221100';
@@ -219,6 +219,32 @@ describe('Environment configuration', () => {
       })
     ).toThrow(/CLIENT_ORIGIN/);
 
+    errorSpy.mockRestore();
+  });
+
+  it('treats blank sign-in settings as unset and names what is missing', () => {
+    const base = { NODE_ENV: 'production', JWT_SECRET: VALID_JWT_SECRET, REFRESH_TOKEN_SECRET: VALID_REFRESH_SECRET };
+    const blank = loadConfig({ ...base, GOOGLE_CLIENT_ID: '', RESEND_API_KEY: ' ', API_PUBLIC_URL: '' });
+    expect(blank.GOOGLE_CLIENT_ID).toBeUndefined();
+    expect(blank.API_PUBLIC_URL).toBeUndefined();
+    expect(describeIncompleteSignInConfig(blank)).toEqual([]);
+
+    const partial = loadConfig({ ...base, GOOGLE_CLIENT_ID: 'id', RESEND_API_KEY: 'key' });
+    expect(describeIncompleteSignInConfig(partial)).toEqual([
+      'Google sign-in is off: GOOGLE_CLIENT_SECRET and API_PUBLIC_URL not set',
+      'Email verification is off: EMAIL_FROM not set'
+    ]);
+  });
+
+  it('validates the public API URL and the sender address', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const load = (env: Record<string, string>) => loadConfig({ NODE_ENV: 'test', ...env });
+    expect(load({ API_PUBLIC_URL: 'https://api.example.com/' }).API_PUBLIC_URL).toBe('https://api.example.com');
+    expect(load({}).API_PUBLIC_URL).toBe('http://localhost:5000');
+    expect(() => load({ API_PUBLIC_URL: 'https://api.example.com/api/v1' })).toThrow(/API_PUBLIC_URL/);
+    expect(load({ EMAIL_FROM: 'CoNote <login@example.com>' }).EMAIL_FROM).toBe('CoNote <login@example.com>');
+    expect(load({ EMAIL_FROM: 'login@example.com' }).EMAIL_FROM).toBe('login@example.com');
+    expect(() => load({ EMAIL_FROM: 'CoNote' })).toThrow(/EMAIL_FROM/);
     errorSpy.mockRestore();
   });
 });

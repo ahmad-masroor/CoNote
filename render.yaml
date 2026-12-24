@@ -31,5 +31,15 @@ services:
         value: "false"
       - key: COOKIE_SECURE
         value: "true"
+      - key: API_PUBLIC_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
       - key: LOG_LEVEL
         value: info

@@ -55,6 +55,8 @@ export async function downloadFile(path: string): Promise<{ blob: Blob; fileName
 
 export const serverReachable = () => fetch(`${ORIGIN}/health`, { cache: 'no-store' }).then(() => true, () => false);
 
+export const googleSignInUrl = (returnTo: string) => `${ORIGIN}/api/v1/auth/google?returnTo=${encodeURIComponent(returnTo)}`;
+
 export function refresh() {
   refreshing ||= call('/auth/refresh', { method: 'POST' }, false)
     .then(j => { setSession(j.data.accessToken); return j.data; })

@@ -41,3 +41,46 @@ This guide covers deploying CoNote's API (Express + Socket.IO + Yjs WebSocket) o
 3. Add environment variable in Vercel:
    - `VITE_API_URL=https://<your-render-service>.onrender.com` (no trailing slash)
 4. Redeploy Vercel, then verify `CLIENT_ORIGIN` on Render matches the live Vercel URL.
+
+---
+
+## 4. Google sign-in and emailed codes
+
+Both are optional and independent. Until a group is fully configured, its buttons stay hidden and sign-up works with email and password alone, so the code can be deployed before the settings exist. If a group is only partly set, the API logs which variable is missing when it starts.
+
+### 4.1 Google client
+
+In the [Google Cloud console](https://console.cloud.google.com/auth/overview), signed in with any Google account:
+
+1. Create a project, then set up **Google Auth Platform**: app name `CoNote`, a support email, and audience **External**.
+2. Under **Clients**, create a client of type **Web application**.
+3. Add this **Authorized redirect URI** exactly: `https://api.conote.tech/api/v1/auth/google/callback`. For local development also add `http://localhost:5000/api/v1/auth/google/callback`. JavaScript origins are not needed.
+4. Copy the client ID and secret.
+5. Under **Branding**, set the home page to `https://app.conote.tech` and the privacy policy to `https://app.conote.tech/privacy.html` (source: `apps/web/public/privacy.html`). Deploy the page first.
+6. Under **Audience**, publish the app. CoNote requests only `openid`, `email`, and `profile`. Google may ask for proof of domain ownership before it shows a custom name or logo.
+
+### 4.2 Resend
+
+1. Create a [Resend](https://resend.com) account, add the domain `conote.tech`, and copy the DNS records it shows into the domain's DNS at name.com.
+2. When Resend shows the domain as verified, create an API key with **Sending access** only.
+
+Codes are sent through Resend's HTTPS API because Render's free plan blocks the SMTP ports (25, 465, 587). Check Resend's current sending limits before inviting many users.
+
+### 4.3 Render environment variables
+
+| Variable | Value | Secret |
+| :--- | :--- | :--- |
+| `API_PUBLIC_URL` | `https://api.conote.tech` | No |
+| `GOOGLE_CLIENT_ID` | From 4.1 | No |
+| `GOOGLE_CLIENT_SECRET` | From 4.1 | **Yes** |
+| `RESEND_API_KEY` | From 4.2 | **Yes** |
+| `EMAIL_FROM` | `CoNote <login@conote.tech>` | No |
+
+`CLIENT_ORIGIN` must stay `https://app.conote.tech`; if it lists several origins, Google sign-in returns to the first. Set `RESEND_API_KEY` only after the domain is verified: once both email variables are set, nobody can register without receiving a code. Never commit the secret values. Vercel needs no new variables.
+
+### 4.4 Check it
+
+1. `https://api.conote.tech/api/v1/auth/options` returns `"google":true,"emailCodes":true`.
+2. Sign in with Google, register with a non-Google address, and reset that password.
+
+Existing accounts keep working. The first Google sign-in to an account whose email was never verified removes its old password and signs out its other sessions, because the password may have been set by someone else.

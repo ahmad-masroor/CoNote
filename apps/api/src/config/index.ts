@@ -99,6 +99,13 @@ const BooleanFlagSchema = z
   .enum(['true', 'false'])
   .transform((value) => value === 'true');
 
+/** Hosting dashboards often store a cleared variable as an empty string; treat that as unset. */
+const OptionalStringSchema = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) => value || undefined);
+
 const ConfigSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -185,6 +192,25 @@ const ConfigSchema = z
       .min(1024)
       .max(50 * 1024 * 1024)
       .default(5 * 1024 * 1024),
+    API_PUBLIC_URL: OptionalStringSchema.transform((value, ctx) => {
+      if (!value) return undefined;
+      try {
+        return parseAllowedOrigins(value)[0];
+      } catch {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'API_PUBLIC_URL must be an exact origin such as https://api.example.com'
+        });
+        return z.NEVER;
+      }
+    }),
+    GOOGLE_CLIENT_ID: OptionalStringSchema,
+    GOOGLE_CLIENT_SECRET: OptionalStringSchema,
+    RESEND_API_KEY: OptionalStringSchema,
+    EMAIL_FROM: OptionalStringSchema.refine(
+      (value) => value === undefined || /^[^<>@\s]+@[^<>@\s]+$|^[^<>]+<[^<>@\s]+@[^<>@\s]+>$/.test(value),
+      'EMAIL_FROM must look like login@example.com or Name <login@example.com>'
+    ),
     LOG_LEVEL: z.enum(['error', 'warn', 'info', 'debug']).default('info')
   })
   .superRefine((data, ctx) => {
@@ -226,7 +252,10 @@ const ConfigSchema = z
   })
   .transform((data) => ({
     ...data,
-    COOKIE_SECURE: data.COOKIE_SECURE ?? data.NODE_ENV === 'production'
+    COOKIE_SECURE: data.COOKIE_SECURE ?? data.NODE_ENV === 'production',
+    API_PUBLIC_URL:
+      data.API_PUBLIC_URL ??
+      (data.NODE_ENV === 'production' ? undefined : `http://localhost:${data.PORT}`)
   }));
 
 export type Config = z.infer<typeof ConfigSchema>;
@@ -264,3 +293,38 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 }
 
 export const config = loadConfig(process.env);
+
+export function isGoogleSignInEnabled(): boolean {
+  return Boolean(config.GOOGLE_CLIENT_ID && config.GOOGLE_CLIENT_SECRET && config.API_PUBLIC_URL);
+}
+
+export function isEmailEnabled(): boolean {
+  return Boolean(config.RESEND_API_KEY && config.EMAIL_FROM);
+}
+
+/** Names the missing variables when a sign-in method is only partly configured, so it is off by mistake. */
+export function describeIncompleteSignInConfig(
+  source: Pick<
+    Config,
+    'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET' | 'API_PUBLIC_URL' | 'RESEND_API_KEY' | 'EMAIL_FROM'
+  > = config
+): string[] {
+  const problems: string[] = [];
+  const check = (feature: string, keys: (keyof typeof source)[], started: boolean) => {
+    const missing = keys.filter((key) => !source[key]);
+    if (started && missing.length > 0) {
+      problems.push(`${feature} is off: ${missing.join(' and ')} not set`);
+    }
+  };
+  check(
+    'Google sign-in',
+    ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'API_PUBLIC_URL'],
+    Boolean(source.GOOGLE_CLIENT_ID || source.GOOGLE_CLIENT_SECRET)
+  );
+  check(
+    'Email verification',
+    ['RESEND_API_KEY', 'EMAIL_FROM'],
+    Boolean(source.RESEND_API_KEY || source.EMAIL_FROM)
+  );
+  return problems;
+}
